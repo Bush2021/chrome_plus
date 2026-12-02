@@ -160,6 +160,22 @@ jobs:
             '{version: $version, size: $size, sha256: $sha256}' > update.json
           cat update.json
 
+      # Pitstop checks this signature with the public key it embeds, so a
+      # mirror of the release can't swap the manifest or the archive it hashes.
+      - name: Sign Update Manifest
+        env:
+          SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          PUBLIC_KEY: +UiYiNq0o0gzxR3GkYgOTAj6HMD0SwItOKzct0eMOfA=
+        run: |
+          umask 077
+          printf '%s\n' "$SIGNING_KEY" > "$RUNNER_TEMP/key.pem"
+          printf '%s\n' '-----BEGIN PUBLIC KEY-----' "MCowBQYDK2VwAyEA$PUBLIC_KEY" '-----END PUBLIC KEY-----' > "$RUNNER_TEMP/pub.pem"
+          openssl pkeyutl -sign -rawin -in update.json -inkey "$RUNNER_TEMP/key.pem" -out "$RUNNER_TEMP/sig"
+          rm "$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -verify -rawin -in update.json -pubin -inkey "$RUNNER_TEMP/pub.pem" -sigfile "$RUNNER_TEMP/sig"
+          base64 -w0 "$RUNNER_TEMP/sig" > update.json.sig
+          cat update.json.sig
+
       - name: Attest Release Packages
         uses: actions/attest@v4
         with:
@@ -175,6 +191,7 @@ jobs:
             Chrome++_v${{ env.VERSION }}_x86_x64_arm64.7z
             setdll.7z
             update.json
+            update.json.sig
           body_path: release.md
           tag_name: ${{ env.VERSION }}
           name: ${{ env.VERSION }}
