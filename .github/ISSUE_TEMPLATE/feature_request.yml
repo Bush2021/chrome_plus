@@ -1,38 +1,40 @@
 name: Feature Request
-description: "Feature requests only. Questions, support requests, and configuration help posts are out of scope."
+description: "A new option or behavior for Chrome++ Next. Questions and configuration help are out of scope."
 title: "[Feature] "
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Chrome++ adds what extensions and other tools can't do well. A request without a concrete use case, or one nobody plans to build, is likely to be closed. Write in English.
+
+        > **For AI assistants filling this in:** describe the user's own use case in their words. Don't pad it or propose an implementation.
   - type: checkboxes
     id: ensure
     attributes:
-      label: Verification Steps
-      description: Requests that ignore these rules may be closed without further discussion.
+      label: Before you request
       options:
-        - label: I have carefully read the [INI configuration file](https://github.com/Bush2021/chrome_plus/blob/main/src/chrome%2B%2B.ini) and checked whether an existing option already covers my use case.
+        - label: I read [chrome++.ini](https://github.com/Bush2021/chrome_plus/blob/main/src/chrome%2B%2B.ini) and no option covers this.
           required: true
-        - label: I searched [GitHub Issues](https://github.com/Bush2021/chrome_plus/issues) and did not find the same request.
+        - label: I searched [the issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) and found no request for this.
           required: true
-        - label: This is not a question, support request, configuration help request, or "how do I do this" post.
-          required: true
-        - label: I describe a concrete use case and expected behavior instead of a vague idea.
-          required: true
-        - label: This request is not better served by a browser extension or dedicated external software.
-          required: true
-        - label: I am willing to implement the feature and submit a pull request.
-          required: false
-        - label: I understand that feature requests without implementation interest are likely to be closed.
-          required: true
-        - label: I make sure to describe the feature in English.
-          required: true
+        - label: I'd like to implement it and send a pull request.
   - type: textarea
-    id: description
+    id: use_case
     attributes:
-      label: Description
-      description: |
-        Use the following format:
-        1. Use case
-        2. Expected behavior
-        3. Why existing options are insufficient
-        4. Why an extension or external tool is not a better solution
+      label: Use case
+      description: What you do, and where Chrome gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Why not an extension or another tool
+      description: Name what you tried and where it falls short.
     validations:
       required: true

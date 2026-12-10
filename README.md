@@ -14,7 +14,7 @@ Chrome++ Next is a `version.dll` injection project for Google Chrome. It is load
 ## Support Policy
 - Stable Google Chrome is the primary support target. Reports of regressions in Beta, Dev, and Canary are also welcome.
 - Other Chromium-based browsers may work, but they are not supported targets.
-- Reporting requirements are enforced in the GitHub Issues templates.
+- How to report a bug or send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Download
 - [Latest releases](https://github.com/Bush2021/chrome_plus/releases)

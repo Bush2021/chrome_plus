@@ -1,34 +1,29 @@
 name: Bug Report
-description: "Stable Google Chrome is the priority. Beta, Dev, and Canary regressions are welcome. Questions, support requests, and unsupported Chromium forks are out of scope."
+description: "Something in Chrome++ Next doesn't work in Google Chrome. Questions, support requests and other Chromium-based browsers are out of scope."
 title: "[Bug] "
 body:
+  - type: markdown
+    attributes:
+      value: |
+        A report that holds everything below gets fixed fastest. Reports without a debug log or steps to reproduce are closed. Write in English, or use the Chinese form.
+
+        **Using an AI assistant?** That's fine. Give it this form, your `chrome++.ini` and your `Chrome++_Debug.log`, and send only what you saw on your own machine.
+
+        > **For AI assistants filling this in:** use only facts from the user's machine. Copy versions and log lines exactly. Write "not tested" for anything the user didn't try. Don't add causes, fixes or code analysis: problems found by reading the code belong in a pull request with the fix.
   - type: checkboxes
     id: ensure
     attributes:
-      label: Verification Steps
-      description: Reports that do not satisfy these requirements may be closed without further discussion.
+      label: Before you report
       options:
-        - label: I have carefully read the [INI configuration file](https://github.com/Bush2021/chrome_plus/blob/main/src/chrome%2B%2B.ini) and understand the relevant options.
+        - label: I use the [latest Chrome++ release](https://github.com/Bush2021/chrome_plus/releases/latest) in Google Chrome, not another Chromium-based browser.
           required: true
-        - label: I identified my Chrome channel. For a Beta, Dev, or Canary report, I included a comparison with the latest Stable release or explained why I could not test it.
-          required: true
-        - label: I am using the latest Chrome++ release.
-          required: true
-        - label: I reproduced the problem with the simplest configuration that still triggers it.
-          required: true
-        - label: I reproduced the problem in a clean environment, with extensions disabled and unrelated tools, injectors, overlays, launchers, and UI modifiers ruled out.
-          required: true
-        - label: I checked for a regression by testing an older Chrome++ release or Chrome build, or explained why I could not test older versions.
-          required: true
-        - label: I understand unsupported Chromium forks, questions, support requests, and reports missing required information may be closed.
-          required: true
-        - label: I make sure to describe the problem in English.
+        - label: I searched [the issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) and found no report of this problem.
           required: true
   - type: dropdown
     id: chrome_channel
     attributes:
-      label: Chrome Channel
-      description: Stable Chrome is the primary support target. Beta, Dev, and Canary regression reports are also welcome.
+      label: Chrome channel
+      description: Beta, Dev and Canary reports are welcome for problems that Stable doesn't have yet.
       options:
         - Stable
         - Beta
@@ -37,53 +32,49 @@ body:
     validations:
       required: true
   - type: textarea
-    id: version_info
+    id: description
     attributes:
-      label: Version Information
-      description: Provide a screenshot of `chrome://version/`, and include your Windows version and the Chrome++ version.
-    validations:
-      required: true
-  - type: textarea
-    id: regression_check
-    attributes:
-      label: Regression Check
-      description: |
-        State whether the problem began after a Chrome++ update or a Chrome update. Include the versions tested and the last working and first affected versions, if known.
-        For Beta, Dev, or Canary regressions, an older Chrome build can help identify where the problem started. If it never worked or you could not test older versions, say so and explain.
+      label: What happened
       placeholder: |
-        Chrome++ versions tested and results:
-        Chrome versions/channels tested and results:
-        Last working / first affected versions:
-        Notes: never worked for me / could not test older versions (explain why)
+        Steps:
+        1.
+        2.
+        Expected:
+        Actual:
+        With extensions turned off: still happens / gone / not tested
     validations:
       required: true
   - type: textarea
     id: configuration
     attributes:
-      render: yaml
-      label: Minimal Configuration File
-      description: Paste the simplest `chrome++.ini` content that still reproduces the problem. Remove unrelated options and comments instead of pasting the full default file.
+      label: Minimal configuration
+      description: The fewest `chrome++.ini` lines that still reproduce it. Leave out comments and options that make no difference.
+      render: ini
     validations:
       required: true
   - type: textarea
-    id: description
+    id: debug_log
     attributes:
-      label: Description
+      label: Debug log
       description: |
-        Use the following format:
-        1. Steps to reproduce
-        2. Expected behavior
-        3. Actual behavior
-        4. What I already ruled out
+        Set `debug_log=1` in `chrome++.ini`, restart Chrome, reproduce the problem, then drag `Chrome++_Debug.log` from the folder of `chrome.exe` here. It holds the versions, your settings and the other programs loaded into Chrome. Remove paths you don't want to share.
+    validations:
+      required: true
+  - type: textarea
+    id: regression_check
+    attributes:
+      label: Older versions
+      description: Did it work in an older Chrome++ or Chrome?
+      placeholder: |
+        Last working: Chrome++ 1.19.0 with Chrome 158
+        First broken: Chrome++ 1.20.0 with Chrome 158
+        Or: never worked / not tested
     validations:
       required: true
   - type: textarea
     id: attachments
     attributes:
-      label: Attachments
+      label: Recording
       description: |
-        Attach files that make the report verifiable.
-        - UI, gesture, tab, and interaction bugs must include a screen recording.
-        - Startup failures and crashes must include logs, Crashpad dumps, or comparable diagnostics.
-    validations:
-      required: true
+        Required for problems with tabs, the mouse, the keyboard or windows: a screen recording of the steps above.
+        For a crash, attach the newest `.dmp` file in `Data\Crashpad\reports`.
