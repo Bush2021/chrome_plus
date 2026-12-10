@@ -402,6 +402,6 @@ void SetAppId() {
   DetourAttach(&RawCoCreateInstance, MyCoCreateInstance);
   auto status = DetourTransactionCommit();
   if (status != NO_ERROR) {
-    DebugLog(L"SetAppId failed {}", status);
+    DebugLog(L"AppUserModelID hooks failed: {}", status);
   }
 }

@@ -196,7 +196,8 @@ void InjectConfigPaths(std::vector<std::wstring>& args,
     }
   }
   if (!has_disk_cache_dir) {
-    if (const auto& diskcache = config.GetDiskCacheDir(); diskcache.has_value()) {
+    if (const auto& diskcache = config.GetDiskCacheDir();
+        diskcache.has_value()) {
       args.emplace_back(L"--disk-cache-dir=" + *diskcache);
     }
   }
@@ -233,9 +234,7 @@ std::wstring GetCommand(LPWSTR param) {
   auto args = ParseCommandLineArgs(command_line);
   auto [main_args, trailing_args] = SeparateSentinelArgs(std::move(args));
 
-  const auto& config_args = config.GetCommandLine();
-  DebugLog(L"config_args: {}", config_args);
-  auto parsed_config_args = ParseConfiguredArgs(config_args);
+  auto parsed_config_args = ParseConfiguredArgs(config.GetCommandLine());
   main_args.insert(main_args.end(), parsed_config_args.begin(),
                    parsed_config_args.end());
 
@@ -263,6 +262,8 @@ void Portable(LPWSTR param) {
   std::vector<wchar_t> command_line_buffer(command_line.begin(),
                                            command_line.end());
   command_line_buffer.emplace_back(L'\0');
+  DebugLog(L"Launcher command line: {}", param);
+  DebugLog(L"Relaunching as {}", command_line);
 
   STARTUPINFO startup_info{.cb = sizeof(STARTUPINFO),
                            .dwFlags = STARTF_USESHOWWINDOW,
@@ -286,7 +287,7 @@ void Portable(LPWSTR param) {
     ::CloseHandle(process_info.hProcess);
     ExitProcess(0);
   }
-  DebugLog(L"Create portable process failed: {}", GetLastError());
+  DebugLog(L"Can't relaunch: error {}", GetLastError());
 }
 
 std::optional<std::wstring> GetSwitchValue(LPWSTR param,

@@ -32,6 +32,7 @@ void Config::LoadConfig() {
   suppress_false_upgrade_notification_ =
       GetIniInt(L"general", L"suppress_false_upgrade_notification", 0) != 0;
   managed_updates_ = GetIniInt(L"general", L"managed_updates", 0) != 0;
+  debug_log_ = GetIniInt(L"general", L"debug_log", 0) != 0;
 
   // tabs
   keep_last_tab_ = GetIniInt(L"tabs", L"keep_last_tab", 1) != 0;

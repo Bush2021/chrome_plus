@@ -3,8 +3,10 @@
 
 #include <windows.h>
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <format>
 #include <initializer_list>
 #include <span>
 #include <string>
@@ -80,34 +82,66 @@ std::wstring GetAbsolutePath(const std::wstring& path);
 // opened.
 std::wstring GetDirectoryId(const std::wstring& path);
 
+// Blocks until this process owns its user data directory as the browser, and
+// returns the directory's ID. A `--portable` process that hands its command
+// line to the running browser never does, so call it on a thread of its own.
+std::wstring WaitForOwnedUserDataDirId();
+
 // Expand environment variables in the path
 std::wstring ExpandEnvironmentPath(const std::wstring& path);
 
-// Debug log function
-#if defined(_DEBUG)
-#include <filesystem>
-#include <format>
-#include <fstream>
-#include <mutex>
+// Returns the file version in `module`'s version resource, such as
+// "160.0.8195.4", empty when it has none.
+std::wstring GetModuleVersion(HMODULE module);
+
+// Chrome++_Debug.log beside chrome.exe. Written when `debug_log` is on, and
+// always in debug builds.
+const std::wstring& GetDebugLogPath();
+bool IsDebugLogEnabled();
+
+// An argument of `DebugLog` as text. It views strings and keeps numbers in
+// a buffer of its own, so a call site builds no string unless it passes one.
+class DebugLogArg {
+ public:
+  DebugLogArg(std::wstring_view text) : text_(text) {}
+  DebugLogArg(const wchar_t* text) : text_(text) {}
+  template <std::integral T>
+  DebugLogArg(T value) {
+    if constexpr (std::is_signed_v<T>) {
+      const auto magnitude = static_cast<unsigned long long>(value);
+      text_ = FormatInteger(value < 0 ? 0 - magnitude : magnitude, value < 0);
+    } else {
+      text_ = FormatInteger(value, false);
+    }
+  }
+  DebugLogArg(const DebugLogArg&) = delete;
+  DebugLogArg& operator=(const DebugLogArg&) = delete;
+  std::wstring_view text() const { return text_; }
+
+ private:
+  std::wstring_view FormatInteger(unsigned long long magnitude, bool negative);
+
+  wchar_t digits_[21];
+  std::wstring_view text_;
+};
+
+void WriteDebugLog(std::wstring_view fmt,
+                   std::initializer_list<DebugLogArg> args);
+
+// `DebugLog` fields for screen coordinates: "x,y" and
+// "(left,top,right,bottom)".
+std::wstring PointText(POINT pt);
+std::wstring RectText(const RECT& rect);
+
+// `std::wformat_string` checks the fields at compile time, but the line is
+// built by `WriteDebugLog`: `std::format` would add about 200 KB to the DLL.
+// So a field takes no format spec.
 template <typename... Args>
 void DebugLog(std::wformat_string<Args...> fmt, Args&&... args) {
-  static std::mutex log_mutex;
-  std::lock_guard<std::mutex> lock(log_mutex);
-
-  std::wstring log_content = std::format(
-      L"[chrome++] {}", std::format(fmt, std::forward<Args>(args)...));
-
-  std::filesystem::path log_path = GetAppDir();
-  log_path /= L"Chrome++_Debug.log";
-
-  if (std::wofstream log_file(log_path, std::ios::app); log_file.is_open()) {
-    log_file.imbue(std::locale(""));
-    log_file << log_content << L'\n';
+  if (IsDebugLogEnabled()) {
+    WriteDebugLog(fmt.get(), {DebugLogArg(args)...});
   }
 }
-#else
-inline void DebugLog(std::wstring_view, auto&&...) {}
-#endif
 
 // Window and message processing functions
 HWND GetTopWnd(HWND hwnd);

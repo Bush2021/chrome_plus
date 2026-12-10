@@ -11,6 +11,7 @@
 
 #include "appid.h"
 #include "config.h"
+#include "diagnostics.h"
 #include "green.h"
 #include "hijack.h"
 #include "hotkey.h"
@@ -27,7 +28,6 @@
 
 using Startup = int (*)();
 constexpr DWORD kExitCommandsWaitMs = 3000;
-constexpr DWORD kOwnershipPollMs = 50;
 static std::atomic<bool> should_run_exit_cmd = false;
 Startup ExeMain = nullptr;
 auto RawExitProcess = ExitProcess;
@@ -60,32 +60,6 @@ void ChromePlus() {
   GetHotkey();
 }
 
-// Returns the ID of the user data directory this process owns as a browser,
-// empty when it doesn't own one yet. `ProcessSingleton::Create` in
-// chrome/browser/process_singleton_win.cc titles a message window with the
-// directory. `base/win/message_window.cc` names the class, which other windows
-// of the process share, but their titles aren't directories.
-std::wstring FindOwnedUserDataDirId() {
-  constexpr wchar_t kWindowClass[] = L"Chrome_MessageWindow";
-  for (HWND window =
-           ::FindWindowExW(HWND_MESSAGE, nullptr, kWindowClass, nullptr);
-       window;
-       window = ::FindWindowExW(HWND_MESSAGE, window, kWindowClass, nullptr)) {
-    DWORD process_id = 0;
-    ::GetWindowThreadProcessId(window, &process_id);
-    if (process_id != ::GetCurrentProcessId()) {
-      continue;
-    }
-    wchar_t title[MAX_PATH] = {};
-    ::GetWindowTextW(window, title, MAX_PATH);
-    std::wstring directory_id = GetDirectoryId(title);
-    if (!directory_id.empty()) {
-      return directory_id;
-    }
-  }
-  return L"";
-}
-
 // Every `--portable` process gets here, including one that only hands its
 // command line to the browser on the same user data directory. The startup and
 // exit commands belong to the browser, and a process that hands off exits
@@ -101,11 +75,7 @@ void RunStartupCommands() {
     return;
   }
   std::thread([] {
-    std::wstring directory_id = FindOwnedUserDataDirId();
-    while (directory_id.empty()) {
-      ::Sleep(kOwnershipPollMs);
-      directory_id = FindOwnedUserDataDirId();
-    }
+    const std::wstring directory_id = WaitForOwnedUserDataDirId();
     const std::wstring mutex_name = L"Local\\chrome++-launch-" + directory_id;
     const HANDLE mutex = ::CreateMutexW(nullptr, FALSE, mutex_name.c_str());
     if (!mutex || ::WaitForSingleObject(mutex, INFINITE) == WAIT_FAILED) {
@@ -118,6 +88,16 @@ void RunStartupCommands() {
     // returns WAIT_ABANDONED, which here means only that the holder is gone.
     // https://learn.microsoft.com/en-us/windows/win32/sync/mutex-objects
     ::Sleep(INFINITE);
+  }).detach();
+}
+
+void LogBrowserDetailsOnceOwned() {
+  if (!IsDebugLogEnabled()) {
+    return;
+  }
+  std::thread([] {
+    WaitForOwnedUserDataDirId();
+    LogBrowserDetails();
   }).detach();
 }
 
@@ -145,6 +125,7 @@ void InstallExitHook() {
 }
 
 void ChromePlusCommand(LPWSTR param) {
+  LogProcessStart();
   if (config.IsManagedUpdates() &&
       GetSwitchValue(param, kFinishUpdateSwitch).has_value()) {
     ExitProcess(FinishUpdate());
@@ -155,6 +136,7 @@ void ChromePlusCommand(LPWSTR param) {
     ChromePlus();
     InstallExitHook();
     RunStartupCommands();
+    LogBrowserDetailsOnceOwned();
   }
 }
 

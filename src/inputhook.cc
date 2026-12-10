@@ -86,6 +86,12 @@ bool IsKeyPressed(int vk) {
 void InstallInputHooks() {
   keyboard_hook = SetWindowsHookEx(WH_KEYBOARD, KeyboardProc, hInstance,
                                    GetCurrentThreadId());
+  if (!keyboard_hook) {
+    DebugLog(L"Keyboard hook failed: error {}", ::GetLastError());
+  }
   mouse_hook =
       SetWindowsHookEx(WH_MOUSE, MouseProc, hInstance, GetCurrentThreadId());
+  if (!mouse_hook) {
+    DebugLog(L"Mouse hook failed: error {}", ::GetLastError());
+  }
 }

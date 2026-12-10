@@ -170,6 +170,7 @@ add_library(chrome_plus SHARED
   src/chrome++.cc
   src/chrome++.rc
   src/config.cc
+  src/diagnostics.cc
   src/green.cc
   src/hijack.cc
   src/hotkey.cc

@@ -155,6 +155,9 @@ bool PatchGzipEntry(std::span<uint8_t> entry, const PatchCallback& f) {
     *extra_len_dest = extra_length;
     std::ranges::fill(entry.subspan(12, extra_length), 0);
     std::ranges::copy(src_span.subspan(10), entry.begin() + 12 + extra_length);
+  } else {
+    DebugLog(L"About page: the patched entry doesn't fit its {}-byte slot",
+             entry.size());
   }
   return true;
 }
@@ -228,7 +231,7 @@ bool PatchZstdEntry(std::span<uint8_t> entry, const PatchCallback& f) {
 
   if (!WriteZstdEntry(std::span<const uint8_t>(content.get(), new_len),
                       entry)) {
-    DebugLog(L"PakPatch: patched entry doesn't fit its {}-byte slot",
+    DebugLog(L"About page: the patched entry doesn't fit its {}-byte slot",
              entry.size());
   }
   return true;
