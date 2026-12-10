@@ -28,4 +28,12 @@
   RELEASE_VER_PRE_SUFFIX
 #endif
 
+#if defined(_M_ARM64)
+#define BUILD_ARCH " (ARM64)"
+#elif defined(_M_X64)
+#define BUILD_ARCH " (64-bit)"
+#else
+#define BUILD_ARCH " (32-bit)"
+#endif
+
 #endif  // CHROME_PLUS_SRC_VERSION_H_

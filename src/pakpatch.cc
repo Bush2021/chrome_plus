@@ -24,14 +24,6 @@
 #include "version.h"
 
 namespace {
-#if defined(_M_ARM64)
-#define BUILD_ARCH " (ARM64)"
-#elif defined(_M_X64)
-#define BUILD_ARCH " (64-bit)"
-#else
-#define BUILD_ARCH " (32-bit)"
-#endif
-
 HANDLE resources_pak_map = nullptr;
 
 auto RawCreateFileMapping = CreateFileMappingW;
@@ -100,7 +92,7 @@ bool IsPakTargetMissing() {
 // DACL grants read to Everyone and to RestrictedCode (the renderer's
 // restricting SID), so a renderer's pre-lockdown token can open the section
 // at the same point it maps the pak.
-void PublishPatchedEntry(uint8_t* buffer, uint16_t resource_id) {
+bool PublishPatchedEntry(uint8_t* buffer, uint16_t resource_id) {
   // After an in-app restart the new browser inherits the old browser's
   // section name, which dies with that process; drop it and republish under
   // this pid.
@@ -108,14 +100,14 @@ void PublishPatchedEntry(uint8_t* buffer, uint16_t resource_id) {
 
   const auto slot = FindResourceSlot(buffer, resource_id);
   if (!slot) {
-    return;
+    return false;
   }
 
   SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, FALSE};
   if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(
           L"D:(A;;GR;;;WD)(A;;GR;;;RC)", SDDL_REVISION_1,
           &sa.lpSecurityDescriptor, nullptr)) {
-    return;
+    return false;
   }
 
   const std::wstring name =
@@ -126,20 +118,20 @@ void PublishPatchedEntry(uint8_t* buffer, uint16_t resource_id) {
   const DWORD create_error = GetLastError();
   LocalFree(sa.lpSecurityDescriptor);
   if (!section) {
-    return;
+    return false;
   }
   // A pre-existing name means another process squatted it; leave children on
   // the decompress fallback rather than trust its contents.
   if (create_error == ERROR_ALREADY_EXISTS) {
     CloseHandle(section);
-    return;
+    return false;
   }
 
   auto* view =
       static_cast<uint8_t*>(MapViewOfFile(section, FILE_MAP_WRITE, 0, 0, size));
   if (!view) {
     CloseHandle(section);
-    return;
+    return false;
   }
   auto* header = reinterpret_cast<PakBlobHeader*>(view);
   header->resource_id = resource_id;
@@ -149,8 +141,7 @@ void PublishPatchedEntry(uint8_t* buffer, uint16_t resource_id) {
 
   published_blob_section = section;
   SetEnvironmentVariableW(kPakBlobEnv, name.c_str());
-  DebugLog(L"PakPatch: published resource {} ({} bytes) as {}", resource_id,
-           slot->length, name);
+  return true;
 }
 
 // Renderer fast path: overwrite this process's copy-on-write pak view with
@@ -181,7 +172,6 @@ bool ApplyPatchedEntry(uint8_t* buffer) {
     if (slot && slot->length == header->length) {
       memcpy(buffer + slot->offset, view + sizeof(PakBlobHeader), slot->length);
       applied = true;
-      DebugLog(L"PakPatch: applied published resource {}", header->resource_id);
     }
     UnmapViewOfFile(view);
   }
@@ -357,7 +347,6 @@ std::optional<uint16_t> ApplyCachedResult(uint8_t* buffer,
     return std::nullopt;
   }
   if (header.resource_id == 0) {
-    DebugLog(L"PakPatch: cached result: no target");
     return 0;
   }
   const std::optional<PakResourceSlot> slot =
@@ -366,7 +355,6 @@ std::optional<uint16_t> ApplyCachedResult(uint8_t* buffer,
     return std::nullopt;
   }
   std::ranges::copy(entry, buffer + slot->offset);
-  DebugLog(L"PakPatch: applied cached resource {}", header.resource_id);
   return header.resource_id;
 }
 
@@ -432,6 +420,7 @@ void SaveResultToCache(uint8_t* buffer,
 // section create/open/map calls in the publish and apply helpers reach the
 // real APIs, not our hooks.
 void PatchResourcesPak(uint8_t* buffer) {
+  const ULONGLONG start_ticks = GetTickCount64();
   const bool is_browser = IsBrowserProcess();
   if (!is_browser && (IsPakTargetMissing() || ApplyPatchedEntry(buffer))) {
     return;
@@ -457,16 +446,29 @@ void PatchResourcesPak(uint8_t* buffer) {
     }
   }
 
+  const ULONGLONG elapsed_ms = GetTickCount64() - start_ticks;
   if (!is_browser) {
+    // The browser publishes its patched entry for renderers, so getting here
+    // means that failed or the pak changed under the browser.
+    DebugLog(L"About page: patched resource {} in the renderer, {} ms",
+             matched_id, elapsed_ms);
     return;
   }
+  const wchar_t* source = cached_id ? L"cached result" : L"scan";
   if (matched_id == 0) {
-    DebugLog(L"PakPatch: no target in resources.pak");
+    DebugLog(L"About page: no target in resources.pak ({}, {} ms)", source,
+             elapsed_ms);
     SetEnvironmentVariableW(kPakTargetIdEnv, kPakTargetMissing);
     return;
   }
+  DebugLog(L"About page: patched resource {} ({}, {} ms)", matched_id, source,
+           elapsed_ms);
   SetEnvironmentVariableW(kPakTargetIdEnv, std::to_wstring(matched_id).c_str());
-  PublishPatchedEntry(buffer, matched_id);
+  if (!PublishPatchedEntry(buffer, matched_id)) {
+    DebugLog(
+        L"About page: can't share the patched resource, renderers will "
+        L"patch it themselves");
+  }
 }
 
 HANDLE WINAPI MyMapViewOfFile(_In_ HANDLE hFileMappingObject,
@@ -487,7 +489,7 @@ HANDLE WINAPI MyMapViewOfFile(_In_ HANDLE hFileMappingObject,
     DetourDetach(&RawMapViewOfFile, MyMapViewOfFile);
     auto status = DetourTransactionCommit();
     if (status != NO_ERROR) {
-      DebugLog(L"Unhook RawMapViewOfFile failed {}", status);
+      DebugLog(L"Pak unhook MapViewOfFile failed: {}", status);
     }
 
     if (buffer) {
@@ -548,7 +550,7 @@ HANDLE WINAPI MyCreateFileMapping(_In_ HANDLE hFile,
     DetourDetach(&RawCreateFileMapping, MyCreateFileMapping);
     auto status = DetourTransactionCommit();
     if (status != NO_ERROR) {
-      DebugLog(L"Unhook RawCreateFileMapping failed {}", status);
+      DebugLog(L"Pak unhook CreateFileMapping failed: {}", status);
     }
 
     DetourTransactionBegin();
@@ -556,7 +558,7 @@ HANDLE WINAPI MyCreateFileMapping(_In_ HANDLE hFile,
     DetourAttach(&RawMapViewOfFile, MyMapViewOfFile);
     status = DetourTransactionCommit();
     if (status != NO_ERROR) {
-      DebugLog(L"Hook RawMapViewOfFile failed {}", status);
+      DebugLog(L"Pak hook MapViewOfFile failed: {}", status);
     }
 
     return resources_pak_map;
@@ -573,6 +575,6 @@ void PakPatch() {
   DetourAttach(&RawCreateFileMapping, MyCreateFileMapping);
   auto status = DetourTransactionCommit();
   if (status != NO_ERROR) {
-    DebugLog(L"Hook RawCreateFileMapping failed {}", status);
+    DebugLog(L"Pak hook CreateFileMapping failed: {}", status);
   }
 }

@@ -137,6 +137,6 @@ void MakeGreen() {
 
   auto status = DetourTransactionCommit();
   if (status != NO_ERROR) {
-    DebugLog(L"MakeGreen failed: {}", status);
+    DebugLog(L"Portable hooks failed: {}", status);
   }
 }

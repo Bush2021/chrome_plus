@@ -19,6 +19,8 @@ struct KeyMapping {
   UINT target_vk;
   UINT target_modifiers;
   int target_command;
+  // The ini entry, for the debug log.
+  const Config::KeyMappingPair* entry;
 };
 
 struct TranslateKey {
@@ -173,6 +175,8 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
   for (const auto& mapping : key_mappings) {
     if (wParam == mapping.source_vk &&
         CheckModifiers(mapping.source_modifiers)) {
+      DebugLog(L"Key mapping {}={}", mapping.entry->first,
+               mapping.entry->second);
       if (mapping.target_command != 0) {
         ExecuteMappedCommand(mapping);
       } else {
@@ -197,6 +201,7 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
+  DebugLog(L"Translate key {}: opened Translate", config.GetTranslateKey());
   ExecuteCommand(IDC_SHOW_TRANSLATE);
   keybd_event(VK_RIGHT, 0, 0, 0);
   keybd_event(VK_RIGHT, 0, KEYEVENTF_KEYUP, 0);
@@ -217,8 +222,10 @@ int ParseCommand(std::wstring_view str) {
 void InitKeyMapping() {
   const auto& mappings = config.GetKeyMappings();
 
-  for (const auto& [source, target] : mappings) {
+  for (const auto& entry : mappings) {
+    const auto& [source, target] = entry;
     KeyMapping mapping = {};
+    mapping.entry = &entry;
 
     // Pass false for no_repeat since we don't need MOD_NOREPEAT in key mappings
     UINT source_parsed = ParseHotkeys(source, /*no_repeat=*/false);
@@ -226,7 +233,8 @@ void InitKeyMapping() {
     mapping.source_vk = HIWORD(source_parsed);
 
     if (mapping.source_vk == 0) {
-      DebugLog(L"KeyMapping: Invalid source key '{}'", source);
+      DebugLog(L"Key mapping {}={}: no key in '{}', skipped", source, target,
+               source);
       continue;
     }
 
@@ -235,7 +243,8 @@ void InitKeyMapping() {
       command_str.remove_prefix(8);
       mapping.target_command = ParseCommand(command_str);
       if (mapping.target_command == 0) {
-        DebugLog(L"KeyMapping: Invalid command '{}'", target);
+        DebugLog(L"Key mapping {}={}: not a command ID, skipped", source,
+                 target);
         continue;
       }
     } else {
@@ -244,18 +253,17 @@ void InitKeyMapping() {
       mapping.target_vk = HIWORD(target_parsed);
 
       if (mapping.target_vk == 0) {
-        DebugLog(L"KeyMapping: Invalid target key '{}'", target);
+        DebugLog(L"Key mapping {}={}: no key in '{}', skipped", source, target,
+                 target);
         continue;
       }
     }
 
     key_mappings.emplace_back(mapping);
-    DebugLog(L"KeyMapping: Loaded {} -> {}", source, target);
   }
 
   if (!key_mappings.empty()) {
     RegisterKeyboardHandler(KeyMappingHandler, HandlerPriority::kHigh);
-    DebugLog(L"KeyMapping: Registered {} mappings", key_mappings.size());
   }
 }
 
@@ -270,12 +278,11 @@ void InitTranslateKey() {
   translate_key.vk = HIWORD(parsed);
 
   if (translate_key.vk == 0) {
-    DebugLog(L"TranslateKey: Invalid key '{}'", translate_key_str);
+    DebugLog(L"Translate key '{}': no key in it, skipped", translate_key_str);
     return;
   }
 
   RegisterKeyboardHandler(TranslateKeyHandler, HandlerPriority::kHigh);
-  DebugLog(L"TranslateKey: Registered '{}'", translate_key_str);
 }
 
 }  // namespace

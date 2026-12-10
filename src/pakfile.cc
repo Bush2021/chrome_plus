@@ -228,7 +228,7 @@ bool PatchZstdEntry(std::span<uint8_t> entry, const PatchCallback& f) {
 
   if (!WriteZstdEntry(std::span<const uint8_t>(content.get(), new_len),
                       entry)) {
-    DebugLog(L"PakPatch: patched entry doesn't fit its {}-byte slot",
+    DebugLog(L"About page: the patched entry doesn't fit its {}-byte slot",
              entry.size());
   }
   return true;

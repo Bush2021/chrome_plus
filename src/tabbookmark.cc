@@ -4,6 +4,8 @@
 
 #include <cstdlib>
 #include <optional>
+#include <string>
+#include <string_view>
 
 #include "config.h"
 #include "inputhook.h"
@@ -67,6 +69,60 @@ bool IsNeedKeep(int tab_count, KeepTabTrigger trigger) {
 void ReplaceLastTab(HWND hwnd) {
   ExecuteCommand(IDC_NEW_TAB, hwnd);
   ExecuteCommand(IDC_WINDOW_CLOSE_OTHER_TABS, hwnd);
+}
+
+// Logs a gesture left to Chrome with what was under the cursor, so a report
+// shows why a tab gesture missed. Gestures over web content aren't logged:
+// they are most clicks, and never Chrome++'s.
+void LogPassedGesture(std::wstring_view gesture,
+                      POINT pt,
+                      std::wstring_view reason) {
+  if (!IsDebugLogEnabled()) {
+    return;
+  }
+  const std::wstring under = DescribeElementAt(pt);
+  if (!under.empty()) {
+    DebugLog(L"{} at {}: {}, passed to Chrome. Under the cursor: {}", gesture,
+             PointText(pt), reason, under);
+  }
+}
+
+// `HandleBookmark` sees every left click in Chrome, so only clicks on the
+// bookmark bar or a menu are logged.
+void LogPassedBookmark(POINT pt, std::wstring_view reason) {
+  if (!IsDebugLogEnabled()) {
+    return;
+  }
+  const std::wstring under = DescribeElementAt(pt);
+  if (under.contains(L"Bookmark") || under.contains(L"MenuItemView")) {
+    DebugLog(L"Bookmark at {}: {}, passed to Chrome. Under the cursor: {}",
+             PointText(pt), reason, under);
+  }
+}
+
+// A message swallowed because it finishes a gesture Chrome++ already acted on.
+// One that belonged to the next gesture would show up as a click Chrome
+// ignored, so each is logged.
+bool Swallow(std::wstring_view message, POINT pt, std::wstring_view after) {
+  DebugLog(L"{} at {}: swallowed after {}", message, PointText(pt), after);
+  return true;
+}
+
+constexpr wchar_t kAfterClose[] = L"the tab close";
+
+// One turn of the wheel or one touchpad scroll sends dozens of events. A wheel
+// event is logged when its outcome differs from the previous event's or the
+// wheel rested for half a second, so a scroll gets one line.
+bool IsNewWheelOutcome(std::wstring_view outcome) {
+  constexpr ULONGLONG kScrollGapMs = 500;
+  static ULONGLONG last_ticks = 0;
+  static std::wstring last_outcome;
+  const ULONGLONG now = GetTickCount64();
+  const bool is_new =
+      now - last_ticks > kScrollGapMs || outcome != last_outcome;
+  last_ticks = now;
+  last_outcome = outcome;
+  return is_new;
 }
 
 bool IsAnyMouseButtonPressed() {
@@ -134,6 +190,10 @@ void CALLBACK HoverTabTimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
   }
 
   if (GetForegroundWindow() != hwnd) {
+    if (IsDebugLogEnabled() && IsOnTabBar(pt)) {
+      DebugLog(L"Hover at {}: the window isn't in the foreground",
+               PointText(pt));
+    }
     return;
   }
 
@@ -142,7 +202,9 @@ void CALLBACK HoverTabTimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
     return;
   }
 
-  SelectTab(*hit);
+  if (SelectTab(*hit)) {
+    DebugLog(L"Hover at {}: switched to the tab", PointText(pt));
+  }
 }
 
 void HandleHoverTab(const MOUSEHOOKSTRUCT* pmouse) {
@@ -216,24 +278,35 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
   const auto* pwheel = reinterpret_cast<const MOUSEHOOKSTRUCTEX*>(lParam);
   const int delta = GET_WHEEL_DELTA_WPARAM(pwheel->mouseData);
 
-  auto switch_tabs = [&]() {
+  auto switch_tabs = [&](std::wstring_view where) {
     hwnd = GetTopWnd(hwnd);
     if (delta > 0) {
       ExecuteCommand(IDC_SELECT_PREVIOUS_TAB, hwnd);
     } else {
       ExecuteCommand(IDC_SELECT_NEXT_TAB, hwnd);
     }
+    const std::wstring_view direction = delta > 0 ? L"previous" : L"next";
+    if (IsDebugLogEnabled() &&
+        IsNewWheelOutcome(std::wstring(where) + std::wstring(direction))) {
+      DebugLog(L"Wheel at {} {}: {} tab", PointText(pmouse->pt), where,
+               direction);
+    }
     return true;
   };
 
   // If it is used to switch tabs when the right button is held.
   if (config.IsWheelTabWhenPressRightButton() && IsKeyPressed(VK_RBUTTON)) {
-    return switch_tabs();
+    return switch_tabs(L"with the right button held");
   }
 
   // If the mouse wheel is used to switch tabs when the mouse is on the tab bar.
-  if (config.IsWheelTab() && IsOnTabBar(pmouse->pt)) {
-    return switch_tabs();
+  if (config.IsWheelTab()) {
+    if (IsOnTabBar(pmouse->pt)) {
+      return switch_tabs(L"on the tab strip");
+    }
+    if (IsDebugLogEnabled() && IsNewWheelOutcome(L"passed")) {
+      LogPassedGesture(L"Wheel", pmouse->pt, L"not on the tab strip");
+    }
   }
 
   return false;
@@ -249,12 +322,17 @@ bool HandleDoubleClick(const MOUSEHOOKSTRUCT* pmouse) {
   HWND hwnd = WindowFromPoint(pt);
   const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), true);
   if (!hit || hit->on_close_button) {
+    LogPassedGesture(L"Double-click", pt,
+                     hit ? L"on the close button" : L"not on a tab");
     return false;
   }
   if (hit->tab_count == 1) {
     ReplaceLastTab(hwnd);
+    DebugLog(L"Double-click at {}: replaced the last tab with a new one",
+             PointText(pt));
   } else {
     ExecuteCommand(IDC_CLOSE_TAB, hwnd);
+    DebugLog(L"Double-click at {}: closed the tab", PointText(pt));
   }
   return true;
 }
@@ -269,14 +347,19 @@ bool HandleRightClick(const MOUSEHOOKSTRUCT* pmouse) {
   HWND hwnd = WindowFromPoint(pt);
   const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), false);
   if (!hit) {
+    LogPassedGesture(L"Right-click", pt, L"not on a tab");
     return false;
   }
   if (IsNeedKeep(hit->tab_count, KeepTabTrigger::kRightClick)) {
     ReplaceLastTab(hwnd);
+    DebugLog(L"Right-click at {}: replaced the last tab with a new one",
+             PointText(pt));
   } else {
     // The injected middle click carries `GetMagicCode()`, so `MouseProc`
     // passes it to Chrome instead of handling it again.
     SendKey({VK_MBUTTON});
+    DebugLog(L"Right-click at {}: sent a middle click to close the tab",
+             PointText(pt));
   }
   return true;
 }
@@ -291,13 +374,18 @@ bool HandleMiddleClick(const MOUSEHOOKSTRUCT* pmouse) {
   HWND hwnd = WindowFromPoint(pt);
   const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), false);
   if (!hit) {
+    LogPassedGesture(L"Middle click", pt, L"not on a tab");
     return false;
   }
 
   if (IsNeedKeep(hit->tab_count, KeepTabTrigger::kMiddleClick)) {
     ReplaceLastTab(hwnd);
+    DebugLog(L"Middle click at {}: replaced the last tab with a new one",
+             PointText(pt));
     return true;
   }
+  DebugLog(L"Middle click at {}: {} tabs, passed to Chrome", PointText(pt),
+           hit->tab_count);
   return false;
 }
 
@@ -313,9 +401,13 @@ bool HandleCloseButton(const MOUSEHOOKSTRUCT* pmouse) {
     return false;
   }
   if (!IsNeedKeep(hit->tab_count, KeepTabTrigger::kCloseButton)) {
+    DebugLog(L"Close button at {}: {} tabs, passed to Chrome", PointText(pt),
+             hit->tab_count);
     return false;
   }
   ReplaceLastTab(hwnd);
+  DebugLog(L"Close button at {}: replaced the last tab with a new one",
+           PointText(pt));
   return true;
 }
 
@@ -336,6 +428,10 @@ bool HandleDrag(const MOUSEHOOKSTRUCT* pmouse) {
   // reason, see https://github.com/AvaloniaUI/Avalonia/issues/12112
   const UINT threshold = MulDiv(kDragThreshold, dpi, kDefaultDpi);
   const bool is_drag = (dx > threshold || dy > threshold);
+  if (is_drag && config.GetBookmarkNewTabMode() != 0) {
+    LogPassedBookmark(pmouse->pt, L"a drag of " + std::to_wstring(dx) + L"," +
+                                      std::to_wstring(dy) + L" px");
+  }
   return is_drag;
 }
 
@@ -348,26 +444,32 @@ bool HandleBookmark(const MOUSEHOOKSTRUCT* pmouse) {
 
   const POINT pt = pmouse->pt;
   if (!IsOnBookmark(pt)) {
+    LogPassedBookmark(pt, L"not a bookmark that opens a page");
     return false;
   }
 
-  if (!config.IsNewTabDisable() ||
-      !IsOnNewTab(GetForegroundWindow(), config.GetDisableTabNames())) {
-    // The middle-click below carries no coordinates, so Windows fires it at the
-    // live cursor. The cursor can drift off `pt` between the mouse-up and this
-    // injection when the hand keeps moving after release, which in a vertical
-    // bookmark menu lands the click on the adjacent item. Re-anchor to the
-    // validated point so the click opens the bookmark that was actually under
-    // the cursor on release.
-    SetCursorPos(pt.x, pt.y);
-    if (mode == 1) {
-      SendKey({VK_MBUTTON, VK_SHIFT});
-    } else if (mode == 2) {
-      SendKey({VK_MBUTTON});
-    }
-    return true;
+  if (config.IsNewTabDisable() &&
+      IsOnNewTab(GetForegroundWindow(), config.GetDisableTabNames())) {
+    DebugLog(L"Bookmark at {}: on the New Tab page, passed to Chrome",
+             PointText(pt));
+    return false;
   }
-  return false;
+
+  // The middle-click below carries no coordinates, so Windows fires it at the
+  // live cursor. The cursor can drift off `pt` between the mouse-up and this
+  // injection when the hand keeps moving after release, which in a vertical
+  // bookmark menu lands the click on the adjacent item. Re-anchor to the
+  // validated point so the click opens the bookmark that was actually under
+  // the cursor on release.
+  SetCursorPos(pt.x, pt.y);
+  if (mode == 1) {
+    SendKey({VK_MBUTTON, VK_SHIFT});
+  } else if (mode == 2) {
+    SendKey({VK_MBUTTON});
+  }
+  DebugLog(L"Bookmark at {}: sent a {}middle click", PointText(pt),
+           mode == 1 ? L"Shift+" : L"");
+  return true;
 }
 
 // Mouse handler for tab and bookmark operations
@@ -425,7 +527,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       return false;
     case WM_LBUTTONUP:
       if (closing_tab_by_dblclk) {
-        return true;
+        return Swallow(L"WM_LBUTTONUP", pmouse->pt, kAfterClose);
       }
       if (HandleDrag(pmouse)) {
         return false;
@@ -441,17 +543,19 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       // the close leaves caption area (empty tab strip) under the cursor;
       // swallow it like the client-area UP. Any later NC UP belongs to a new
       // gesture whose button-down already cleared the flag.
-      return closing_tab_by_dblclk;
+      return closing_tab_by_dblclk &&
+             Swallow(L"WM_NCLBUTTONUP", pmouse->pt, kAfterClose);
     case WM_RBUTTONUP:
       if (closing_tab_by_right) {
-        return true;
+        return Swallow(L"WM_RBUTTONUP", pmouse->pt, kAfterClose);
       }
       if (wheel_tab_ing_with_rbutton) {
         // Swallow the first RBUTTONUP that follows a wheel-based tab switch to
         // suppress Chrome's context menu; the RBUTTONUP arrives after
         // WM_MOUSEWHEEL.
         wheel_tab_ing_with_rbutton = false;
-        return true;
+        return Swallow(L"WM_RBUTTONUP", pmouse->pt,
+                       L"the wheel tab switch, so no context menu");
       } else if (HandleRightClick(pmouse)) {
         closing_tab_by_right = true;
         return true;
@@ -477,12 +581,16 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
         // Windows generates consecutive WM_LBUTTONDBLCLK for rapid clicks
         // at the same position (no WM_LBUTTONDOWN in between). Swallow
         // them to ensure one double-click gesture closes exactly one tab.
-        return true;
+        return Swallow(L"WM_LBUTTONDBLCLK", pmouse->pt, kAfterClose);
       }
       // Require the first click of the double-click pair to be on a tab.
       // Otherwise "new tab, then a quick click on a tab" becomes a system
       // DBLCLK and would close that tab.
       if (!last_lbutton_down_on_tab) {
+        if (config.IsDoubleClickClose()) {
+          LogPassedGesture(L"Double-click", pmouse->pt,
+                           L"the first click wasn't on a tab");
+        }
         return false;
       }
       if (HandleDoubleClick(pmouse)) {
@@ -497,7 +605,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       return false;
     case WM_MBUTTONUP:
       if (closing_tab_by_middle) {
-        return true;
+        return Swallow(L"WM_MBUTTONUP", pmouse->pt, kAfterClose);
       }
       if (HandleMiddleClick(pmouse)) {
         closing_tab_by_middle = true;
@@ -505,9 +613,11 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       }
       return false;
     case WM_MBUTTONDBLCLK:
-      return closing_tab_by_middle;
+      return closing_tab_by_middle &&
+             Swallow(L"WM_MBUTTONDBLCLK", pmouse->pt, kAfterClose);
     case WM_RBUTTONDBLCLK:
-      return closing_tab_by_right;
+      return closing_tab_by_right &&
+             Swallow(L"WM_RBUTTONDBLCLK", pmouse->pt, kAfterClose);
   }
   return false;
 }
@@ -527,21 +637,25 @@ bool HandleKeepTab(WPARAM wParam) {
   HWND hwnd = root_owner ? root_owner : foreground;
 
   const auto tab_count = FindTabCount(hwnd);
+  const wchar_t* key = wParam == 'W' ? L"Ctrl+W" : L"Ctrl+F4";
 
   // Unknown tab count means this may be a popup or extension window without
   // visible tab UI. Do not apply keep-last-tab; let Chrome handle the close
   // normally.
   if (!tab_count.has_value()) {
+    DebugLog(L"{}: no tab strip in the window, passed to Chrome", key);
     return false;
   }
 
   const bool need_keep =
       IsNeedKeep(tab_count.value(), KeepTabTrigger::kKeyboardShortcut);
   if (!need_keep) {
+    DebugLog(L"{}: {} tabs, passed to Chrome", key, *tab_count);
     return false;
   }
 
   ReplaceLastTab(hwnd);
+  DebugLog(L"{}: replaced the last tab with a new one", key);
   return true;
 }
 
@@ -551,12 +665,20 @@ bool HandleOpenUrlNewTab(WPARAM wParam) {
     return false;
   }
 
-  if (config.IsNewTabDisable() &&
-      IsOnNewTab(GetForegroundWindow(), config.GetDisableTabNames())) {
+  if (!IsOmniboxFocused()) {
+    if (IsDebugLogEnabled()) {
+      const std::wstring focus = DescribeFocus();
+      if (!focus.empty()) {
+        DebugLog(L"Enter in {}: not the address bar, passed to Chrome", focus);
+      }
+    }
     return false;
   }
 
-  if (!IsOmniboxFocused()) {
+  if (config.IsNewTabDisable() &&
+      IsOnNewTab(GetForegroundWindow(), config.GetDisableTabNames())) {
+    DebugLog(
+        L"Enter in the address bar: on the New Tab page, passed to Chrome");
     return false;
   }
 
@@ -565,6 +687,8 @@ bool HandleOpenUrlNewTab(WPARAM wParam) {
   } else if (mode == 2) {
     SendKey({VK_SHIFT, VK_MENU, VK_RETURN});
   }
+  DebugLog(L"Enter in the address bar: sent {}",
+           mode == 1 ? L"Alt+Enter" : L"Shift+Alt+Enter");
   return true;
 }
 

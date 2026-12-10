@@ -24,60 +24,18 @@ auto RawRegCloseKey = RegCloseKey;
 
 std::atomic<HKEY> rename_command_key{nullptr};
 
-// Read the running browser version from the loaded `chrome.dll`'s embedded
-// version resource, which is the same `VS_FIXEDFILEINFO` that
-// `version_info::GetVersion` uses. The value `InstalledVersionPoller` compares
-// the registry `pv` against
-// (chrome/browser/upgrade_detector/installed_version_poller.cc).
-//
-// `FindResource`/`LoadResource` are `kernel32`, so this avoids
-// `GetFileVersionInfo*` since chrome_plus ships as `version.dll` and proxies
-// the real one.
-std::wstring ComputeRunningChromeVersion() {
-  HMODULE chrome_dll = GetModuleHandleW(L"chrome.dll");
-  if (!chrome_dll) {
-    return {};
-  }
-  HRSRC resource =
-      FindResourceW(chrome_dll, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
-  if (!resource) {
-    return {};
-  }
-  const DWORD resource_size = SizeofResource(chrome_dll, resource);
-  HGLOBAL loaded = LoadResource(chrome_dll, resource);
-  const auto* data =
-      loaded ? static_cast<const BYTE*>(LockResource(loaded)) : nullptr;
-  if (!data || resource_size < sizeof(VS_FIXEDFILEINFO)) {
-    return {};
-  }
-
-  // `VS_FIXEDFILEINFO` is DWORD-aligned inside the version resource and tagged
-  // with a fixed signature; scan for it rather than hardcoding the offset.
-  for (DWORD offset = 0; offset + sizeof(VS_FIXEDFILEINFO) <= resource_size;
-       offset += sizeof(DWORD)) {
-    const auto* info = reinterpret_cast<const VS_FIXEDFILEINFO*>(data + offset);
-    if (info->dwSignature != 0xFEEF04BD) {
-      continue;
-    }
-    if (info->dwFileVersionMS == 0 && info->dwFileVersionLS == 0) {
-      return {};
-    }
-    return std::to_wstring(HIWORD(info->dwFileVersionMS)) + L'.' +
-           std::to_wstring(LOWORD(info->dwFileVersionMS)) + L'.' +
-           std::to_wstring(HIWORD(info->dwFileVersionLS)) + L'.' +
-           std::to_wstring(LOWORD(info->dwFileVersionLS));
-  }
-  return {};
-}
-
-// The first `pv` read can arrive before `chrome.dll` is loaded, so keep
-// retrying (cheaply) until it resolves rather than caching an empty result.
+// The running browser's version, from the loaded `chrome.dll`'s version
+// resource: the same `VS_FIXEDFILEINFO` that `version_info::GetVersion` uses,
+// and so the value `InstalledVersionPoller` compares the registry `pv` against
+// (chrome/browser/upgrade_detector/installed_version_poller.cc). The first `pv`
+// read can arrive before `chrome.dll` is loaded, so keep retrying (cheaply)
+// until it resolves rather than caching an empty result.
 std::wstring RunningChromeVersion() {
   static std::mutex mutex;
   static std::wstring cached;
   std::lock_guard<std::mutex> lock(mutex);
   if (cached.empty()) {
-    cached = ComputeRunningChromeVersion();
+    cached = GetModuleVersion(GetModuleHandleW(L"chrome.dll"));
   }
   return cached;
 }
@@ -147,8 +105,7 @@ LSTATUS APIENTRY MyRegQueryValueExW(HKEY hKey,
     if (version.empty()) {
       version = RunningChromeVersion();
     }
-    DebugLog(L"UpgradeNotification: intercepted 'pv' read, version='{}'",
-             version);
+    DebugLog(L"Upgrade check: answered pv with '{}'", version);
     if (!version.empty()) {
       return AnswerString(version, lpType, lpData, lpcbData);
     }
@@ -191,7 +148,10 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
     if (result == ERROR_SUCCESS) {
       rename_command_key.store(*phkResult);
     }
-    DebugLog(L"UpgradeNotification: rename command stand-in: {}", result);
+    DebugLog(
+        L"Upgrade: handed Chrome the command that swaps in the staged "
+        L"build ({})",
+        result);
     return result;
   }
   const LSTATUS result =
@@ -199,9 +159,7 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
   if (result != ERROR_SUCCESS && clients_key) {
     if (RawRegOpenKeyExW(hKey, L"", 0, samDesired, phkResult) ==
         ERROR_SUCCESS) {
-      DebugLog(
-          L"UpgradeNotification: Clients key absent, substituting stand-in "
-          L"handle");
+      DebugLog(L"Upgrade check: no Google Update key, answering pv anyway");
       return ERROR_SUCCESS;
     }
   }
@@ -229,8 +187,6 @@ void UpgradeNotification() {
   DetourAttach(&RawRegCloseKey, MyRegCloseKey);
   auto status = DetourTransactionCommit();
   if (status != NO_ERROR) {
-    DebugLog(L"UpgradeNotification hooks failed: {}", status);
-  } else {
-    DebugLog(L"UpgradeNotification: hooks installed");
+    DebugLog(L"Upgrade hooks failed: {}", status);
   }
 }

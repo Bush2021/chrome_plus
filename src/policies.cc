@@ -51,8 +51,6 @@ void IgnorePolicies() {
   DetourAttach(&RawRegOpenKeyExW, MyRegOpenKeyExW);
   auto status = DetourTransactionCommit();
   if (status != NO_ERROR) {
-    DebugLog(L"IgnorePolicies failed: {}", status);
-  } else {
-    DebugLog(L"IgnorePolicies enabled.");
+    DebugLog(L"Policy hook failed: {}", status);
   }
 }

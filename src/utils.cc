@@ -15,12 +15,16 @@
 #include <filesystem>
 #include <functional>
 #include <initializer_list>
+#include <iterator>
 #include <optional>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "config.h"
+#include "portable.h"
 
 // Global variable definitions
 HMODULE hInstance = nullptr;
@@ -53,6 +57,110 @@ const std::wstring& GetAppDir() {
 const std::wstring& GetIniPath() {
   static std::wstring ini_path = GetAppDir() + L"\\chrome++.ini";
   return ini_path;
+}
+
+const std::wstring& GetDebugLogPath() {
+  static std::wstring log_path = GetAppDir() + L"\\Chrome++_Debug.log";
+  return log_path;
+}
+
+bool IsDebugLogEnabled() {
+#if defined(_DEBUG)
+  return true;
+#else
+  return config.IsDebugLog();
+#endif
+}
+
+void WriteDebugLog(std::wstring_view fmt,
+                   std::initializer_list<DebugLogArg> args) {
+  // The launcher is the chrome.exe that relaunches itself with `--portable`.
+  static const std::wstring process = [] {
+    const LPWSTR command_line = ::GetCommandLineW();
+    std::wstring type = GetSwitchValue(command_line, L"--type").value_or(L"");
+    if (type.empty()) {
+      type = GetSwitchValue(command_line, L"--portable") ? L"browser"
+                                                         : L"launcher";
+    }
+    return std::to_wstring(::GetCurrentProcessId()) + L" " + type;
+  }();
+  // `swprintf_s` would link the CRT's printf, about 30 KB.
+  SYSTEMTIME now;
+  ::GetLocalTime(&now);
+  wchar_t time[16] = {};
+  ::GetTimeFormatEx(LOCALE_NAME_INVARIANT, 0, &now, L"HH':'mm':'ss", time,
+                    static_cast<int>(std::size(time)));
+  const std::wstring ms = std::to_wstring(now.wMilliseconds);
+  std::wstring line = std::wstring(time) + L"." +
+                      std::wstring(3 - ms.size(), L'0') + ms + L" [" + process +
+                      L"] ";
+
+  auto arg = args.begin();
+  for (size_t i = 0; i < fmt.size(); ++i) {
+    const wchar_t c = fmt[i];
+    if ((c == L'{' || c == L'}') && i + 1 < fmt.size() && fmt[i + 1] == c) {
+      line += c;
+      ++i;
+    } else if (c == L'{') {
+      i = fmt.find(L'}', i);
+      if (i == std::wstring_view::npos) {
+        break;
+      }
+      if (arg != args.end()) {
+        line += (arg++)->text();
+      }
+    } else {
+      line += c;
+    }
+  }
+  line += L"\r\n";
+
+  const int size = ::WideCharToMultiByte(CP_UTF8, 0, line.data(),
+                                         static_cast<int>(line.size()), nullptr,
+                                         0, nullptr, nullptr);
+  if (size <= 0) {
+    return;
+  }
+  std::string utf8(size, '\0');
+  ::WideCharToMultiByte(CP_UTF8, 0, line.data(), static_cast<int>(line.size()),
+                        utf8.data(), size, nullptr, nullptr);
+
+  // Each line is one append, so lines from Chrome's processes don't interleave.
+  const HANDLE file =
+      ::CreateFileW(GetDebugLogPath().c_str(), FILE_APPEND_DATA,
+                    FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                    nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  DWORD written = 0;
+  ::WriteFile(file, utf8.data(), static_cast<DWORD>(utf8.size()), &written,
+              nullptr);
+  ::CloseHandle(file);
+}
+
+std::wstring_view DebugLogArg::FormatInteger(unsigned long long magnitude,
+                                             bool negative) {
+  wchar_t* const end = std::end(digits_);
+  wchar_t* begin = end;
+  do {
+    *--begin = static_cast<wchar_t>(L'0' + magnitude % 10);
+    magnitude /= 10;
+  } while (magnitude);
+  if (negative) {
+    *--begin = L'-';
+  }
+  return {begin, end};
+}
+
+std::wstring PointText(POINT pt) {
+  return std::to_wstring(pt.x) + L"," + std::to_wstring(pt.y);
+}
+
+std::wstring RectText(const RECT& rect) {
+  return L"(" + std::to_wstring(rect.left) + L"," + std::to_wstring(rect.top) +
+         L"," + std::to_wstring(rect.right) + L"," +
+         std::to_wstring(rect.bottom) + L")";
 }
 
 // String manipulation functions
@@ -239,6 +347,46 @@ std::wstring GetAbsolutePath(const std::wstring& path) {
   return buffer;
 }
 
+namespace {
+
+// Returns the ID of the user data directory this process owns as a browser,
+// empty when it doesn't own one yet. `ProcessSingleton::Create` in
+// chrome/browser/process_singleton_win.cc titles a message window with the
+// directory. `base/win/message_window.cc` names the class, which other windows
+// of the process share, but their titles aren't directories.
+std::wstring FindOwnedUserDataDirId() {
+  constexpr wchar_t kWindowClass[] = L"Chrome_MessageWindow";
+  for (HWND window =
+           ::FindWindowExW(HWND_MESSAGE, nullptr, kWindowClass, nullptr);
+       window;
+       window = ::FindWindowExW(HWND_MESSAGE, window, kWindowClass, nullptr)) {
+    DWORD process_id = 0;
+    ::GetWindowThreadProcessId(window, &process_id);
+    if (process_id != ::GetCurrentProcessId()) {
+      continue;
+    }
+    wchar_t title[MAX_PATH] = {};
+    ::GetWindowTextW(window, title, MAX_PATH);
+    std::wstring directory_id = GetDirectoryId(title);
+    if (!directory_id.empty()) {
+      return directory_id;
+    }
+  }
+  return L"";
+}
+
+}  // namespace
+
+std::wstring WaitForOwnedUserDataDirId() {
+  constexpr DWORD kPollMs = 50;
+  std::wstring directory_id = FindOwnedUserDataDirId();
+  while (directory_id.empty()) {
+    ::Sleep(kPollMs);
+    directory_id = FindOwnedUserDataDirId();
+  }
+  return directory_id;
+}
+
 std::wstring GetDirectoryId(const std::wstring& path) {
   const HANDLE directory = ::CreateFileW(
       path.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -269,6 +417,44 @@ std::wstring ExpandEnvironmentPath(const std::wstring& path) {
         path.c_str(), &buffer[0], static_cast<DWORD>(buffer.size()));
   }
   return std::wstring(&buffer[0], 0, ExpandedLength);
+}
+
+// `GetFileVersionInfoW` would go through this DLL's own forwarding exports,
+// so read the resource directly. `VS_FIXEDFILEINFO` is DWORD-aligned inside
+// it and starts with a fixed signature.
+// https://learn.microsoft.com/en-us/windows/win32/menurc/vs-versioninfo
+std::wstring GetModuleVersion(HMODULE module) {
+  if (!module) {
+    return L"";
+  }
+  const HRSRC resource =
+      ::FindResourceW(module, MAKEINTRESOURCEW(VS_VERSION_INFO), RT_VERSION);
+  if (!resource) {
+    return L"";
+  }
+  const DWORD size = ::SizeofResource(module, resource);
+  const HGLOBAL loaded = ::LoadResource(module, resource);
+  const auto* data =
+      loaded ? static_cast<const BYTE*>(::LockResource(loaded)) : nullptr;
+  if (!data) {
+    return L"";
+  }
+  for (DWORD offset = 0; offset + sizeof(VS_FIXEDFILEINFO) <= size;
+       offset += sizeof(DWORD)) {
+    VS_FIXEDFILEINFO info;
+    memcpy(&info, data + offset, sizeof(info));
+    if (info.dwSignature != VS_FFI_SIGNATURE) {
+      continue;
+    }
+    if (info.dwFileVersionMS == 0 && info.dwFileVersionLS == 0) {
+      return L"";
+    }
+    return std::to_wstring(HIWORD(info.dwFileVersionMS)) + L"." +
+           std::to_wstring(LOWORD(info.dwFileVersionMS)) + L"." +
+           std::to_wstring(HIWORD(info.dwFileVersionLS)) + L"." +
+           std::to_wstring(LOWORD(info.dwFileVersionLS));
+  }
+  return L"";
 }
 
 HWND GetTopWnd(HWND hwnd) {
@@ -334,6 +520,9 @@ void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms) {
                          &startup_info, &process_info)) {
       ::CloseHandle(process_info.hThread);
       processes.emplace_back(process_info.hProcess);
+      DebugLog(L"Process {}: {}", process_info.dwProcessId, command_line);
+    } else {
+      DebugLog(L"Can't run {}: error {}", command_line, ::GetLastError());
     }
   }
   if (!processes.empty()) {
@@ -341,6 +530,12 @@ void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms) {
                              processes.data(), TRUE, wait_ms);
   }
   for (const HANDLE process : processes) {
+    // A command `cmd` can't find exits with 9009, and one still running past
+    // the wait with `STILL_ACTIVE` (259).
+    DWORD exit_code = 0;
+    if (wait_ms > 0 && ::GetExitCodeProcess(process, &exit_code)) {
+      DebugLog(L"Process {} exit code: {}", ::GetProcessId(process), exit_code);
+    }
     ::CloseHandle(process);
   }
 }

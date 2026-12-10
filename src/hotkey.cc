@@ -186,7 +186,9 @@ void HideAndShow() {
     original_mute_states.clear();
     EnumWindows(SearchChromeWindow, 0);
     MuteProcess(chrome_pids, true, true);
+    DebugLog(L"Boss key: hid {} windows", hwnd_list.size());
   } else {
+    DebugLog(L"Boss key: showing {} windows", hwnd_list.size());
     for (auto r_iter = hwnd_list.rbegin(); r_iter != hwnd_list.rend();
          ++r_iter) {
       ShowWindow(*r_iter, SW_SHOW);
@@ -208,9 +210,22 @@ void Hotkey(std::wstring_view keys, HotkeyAction action) {
     return;
   } else {
     UINT flag = ParseHotkeys(keys);
+    if (HIWORD(flag) == 0) {
+      DebugLog(L"Boss key '{}': no key in it, skipped", keys);
+      return;
+    }
 
-    std::thread th([flag, action]() {
-      RegisterHotKey(nullptr, 0, LOWORD(flag), HIWORD(flag));
+    std::thread th([flag, action, keys = std::wstring(keys)]() {
+      // A process that hands its command line to the running browser would
+      // fail here against that browser's registration.
+      WaitForOwnedUserDataDirId();
+      // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
+      // program holds the combination.
+      if (!RegisterHotKey(nullptr, 0, LOWORD(flag), HIWORD(flag))) {
+        DebugLog(L"Boss key '{}': can't register it, error {}", keys,
+                 GetLastError());
+        return;
+      }
 
       MSG msg;
       while (GetMessage(&msg, nullptr, 0, 0)) {
