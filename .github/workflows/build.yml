@@ -12,6 +12,17 @@ on:
       - ".github/ISSUE_TEMPLATE/**"
       - ".github/workflows/delete_old_workflow_runs.yml"
       - ".github/workflows/genReleaseNote.sh"
+  pull_request:
+    paths-ignore:
+      - ".clang-format"
+      - ".gitignore"
+      - "*.md"
+      - "LICENSE"
+      - "setdll/**"
+      - "src/version.h"
+      - ".github/ISSUE_TEMPLATE/**"
+      - ".github/workflows/delete_old_workflow_runs.yml"
+      - ".github/workflows/genReleaseNote.sh"
   workflow_dispatch:
     inputs:
       version:
@@ -40,6 +51,8 @@ jobs:
 
     name: ${{ matrix.name }}
     runs-on: windows-2025
+    # A branch of this repository builds on push already.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
 
     steps:
       - name: Checkout Repo
