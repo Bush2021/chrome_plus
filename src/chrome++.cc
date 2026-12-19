@@ -9,6 +9,7 @@
 
 #include "detours.h"
 
+#include "aboutpage.h"
 #include "appid.h"
 #include "config.h"
 #include "diagnostics.h"
@@ -17,7 +18,6 @@
 #include "hotkey.h"
 #include "inputhook.h"
 #include "keymapping.h"
-#include "pakpatch.h"
 #include "policies.h"
 #include "portable.h"
 #include "tabbookmark.h"
@@ -51,8 +51,7 @@ void ChromePlus() {
   // Install input hooks (must be called after all handlers are registered).
   InstallInputHooks();
 
-  // Patch the pak file.
-  PakPatch();
+  PatchAboutPage();
 
   UpgradeNotification();
 
@@ -145,22 +144,8 @@ int Loader() {
   LPWSTR param = GetCommandLineW();
   // A switch without a value also means the browser (`GetProcessType` in
   // chrome/install_static/install_util.cc).
-  const std::wstring process_type =
-      GetSwitchValue(param, L"--type").value_or(L"");
-  if (process_type.empty()) {
+  if (GetSwitchValue(param, L"--type").value_or(L"").empty()) {
     ChromePlusCommand(param);
-  } else if (process_type == L"renderer") {
-    // With in-process WebUI resource loading on (V1, crrev.com/c/5868139,
-    // crbug.com/362511750), the browser fills `LocalResourceLoaderConfig`
-    // (content/browser/webui/web_ui_impl.cc) and the renderer materializes
-    // WebUI from its own inherited-handle `resources.pak`
-    // (ui/base/resource/data_pack.cc), not over IPC. So the renderer must
-    // patch that mapping itself to keep the injection from #172. We stopped
-    // forcing V1 off because the field trial enabling
-    // `InitialWebUISyncNavStartToCommit` (crrev.com/c/7778247) then made the
-    // renderer CHECK that config (content/renderer/render_frame_impl.cc) and
-    // crash (#263). Other sub-process types never serve WebUI, so skip them.
-    PakPatch();
   }
 
   // Return to the main function.

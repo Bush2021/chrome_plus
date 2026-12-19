@@ -126,46 +126,8 @@ else()
   target_sources(detours PRIVATE detours/src/disolarm64.cpp)
 endif()
 
-add_library(mini_gzip STATIC
-  mini_gzip/miniz.c
-  mini_gzip/mini_gzip.c
-)
-
-target_include_directories(mini_gzip PUBLIC mini_gzip)
-target_compile_options(mini_gzip PRIVATE
-  $<$<COMPILE_LANG_AND_ID:C,MSVC>:/wd5287>
-  $<$<COMPILE_LANG_AND_ID:C,MSVC>:/wd4267>
-)
-
-file(GLOB ZSTD_SOURCES CONFIGURE_DEPENDS
-  zstd/lib/common/*.c
-  zstd/lib/compress/*.c
-  zstd/lib/decompress/*.c
-)
-add_library(zstd STATIC ${ZSTD_SOURCES})
-
-target_include_directories(zstd PUBLIC zstd/lib)
-# Trimmed to what the pak patch uses: decoding Chrome's resources and
-# re-encoding one at level 15, which runs only the btlazy2 strategy. The
-# remaining options drop alternative code paths that exist only for speed.
-target_compile_definitions(zstd PRIVATE
-  ZSTD_DISABLE_ASM
-  ZSTD_LEGACY_SUPPORT=0
-  ZSTD_TRACE=0
-  ZSTD_NO_INLINE
-  ZSTD_STRIP_ERROR_STRINGS
-  DYNAMIC_BMI2=0
-  HUF_FORCE_DECOMPRESS_X1
-  ZSTD_FORCE_DECOMPRESS_SEQUENCES_SHORT
-  ZSTD_EXCLUDE_DFAST_BLOCK_COMPRESSOR
-  ZSTD_EXCLUDE_GREEDY_BLOCK_COMPRESSOR
-  ZSTD_EXCLUDE_LAZY_BLOCK_COMPRESSOR
-  ZSTD_EXCLUDE_LAZY2_BLOCK_COMPRESSOR
-  ZSTD_EXCLUDE_BTOPT_BLOCK_COMPRESSOR
-  ZSTD_EXCLUDE_BTULTRA_BLOCK_COMPRESSOR
-)
-
 add_library(chrome_plus SHARED
+  src/aboutpage.cc
   src/appid.cc
   src/chrome++.cc
   src/chrome++.rc
@@ -176,8 +138,7 @@ add_library(chrome_plus SHARED
   src/hotkey.cc
   src/inputhook.cc
   src/keymapping.cc
-  src/pakfile.cc
-  src/pakpatch.cc
+  src/localepak.cc
   src/policies.cc
   src/portable.cc
   src/tabbookmark.cc
@@ -219,8 +180,6 @@ target_link_libraries(chrome_plus PRIVATE
   onecore
   propsys
   detours
-  mini_gzip
-  zstd
 )
 
 target_link_options(chrome_plus PRIVATE
@@ -231,7 +190,7 @@ target_link_options(chrome_plus PRIVATE
 set_target_properties(chrome_plus PROPERTIES OUTPUT_NAME version)
 
 set_property(
-  TARGET detours mini_gzip zstd chrome_plus
+  TARGET detours chrome_plus
   PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE
 )
 

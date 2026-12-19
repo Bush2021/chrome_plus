@@ -4,9 +4,9 @@
 [diagnostics]
 slow_clang_tidy_checks = false
 
-# Vendored submodules: no lint or format.
+# Vendored submodule: no lint or format.
 [[rules]]
-patterns = ["detours/**", "mini_gzip/**"]
+patterns = ["detours/**"]
 lint = false
 format = false
 

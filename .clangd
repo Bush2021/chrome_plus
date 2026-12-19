@@ -13,6 +13,6 @@ Index:
 
 ---
 If:
-  PathMatch: [detours/.*, mini_gzip/.*]
+  PathMatch: [detours/.*]
 Diagnostics:
   Suppress: "*"

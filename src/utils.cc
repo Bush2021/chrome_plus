@@ -7,13 +7,11 @@
 
 #include <algorithm>
 #include <array>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <cwctype>
 #include <filesystem>
-#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -185,68 +183,6 @@ std::vector<std::wstring> StringSplit(std::wstring_view str,
   return result;
 }
 
-std::vector<std::string> StringSplit(std::string_view str,
-                                     const char delim,
-                                     std::string_view enclosure) {
-  std::vector<std::string> result;
-  auto parts = std::views::split(str, delim);
-  for (const auto& part : parts) {
-    std::string_view part_sv(part);
-    if (!enclosure.empty()) {
-      if (!part_sv.empty() && part_sv.front() == enclosure.front()) {
-        part_sv.remove_prefix(1);
-      }
-      if (!part_sv.empty() && part_sv.back() == enclosure.back()) {
-        part_sv.remove_suffix(1);
-      }
-    }
-    result.emplace_back(part_sv);
-  }
-  return result;
-}
-
-// Compression html.
-std::string& ltrim(std::string& s) {
-  auto it = std::ranges::find_if_not(
-      s, [](unsigned char c) { return std::isspace(c); });
-  s.erase(s.begin(), it);
-  return s;
-}
-
-std::string& rtrim(std::string& s) {
-  auto reversed_view = s | std::views::reverse;
-  auto it = std::ranges::find_if_not(
-      reversed_view, [](unsigned char c) { return std::isspace(c); });
-  s.erase(it.base(), s.end());
-  return s;
-}
-
-std::string& trim(std::string& s) {
-  return ltrim(rtrim(s));
-}
-
-void compression_html(std::string& html) {
-  auto lines = StringSplit(html, '\n');
-  html.clear();
-  for (auto& line : lines) {
-    html += '\n';
-    html += trim(line);
-  }
-}
-
-bool ReplaceStringInPlace(std::string& subject,
-                          std::string_view search,
-                          std::string_view replace) {
-  bool find = false;
-  size_t pos = 0;
-  while ((pos = subject.find(search, pos)) != std::string::npos) {
-    subject.replace(pos, search.length(), replace);
-    pos += replace.length();
-    find = true;
-  }
-  return find;
-}
-
 bool ReplaceStringInPlace(std::wstring& subject,
                           std::wstring_view search,
                           std::wstring_view replace) {
@@ -283,20 +219,6 @@ std::wstring JoinArgsString(const std::vector<std::wstring>& lines,
   }
   return lines | std::views::transform(QuoteSpaceIfNeeded) |
          std::views::join_with(delimiter) | std::ranges::to<std::wstring>();
-}
-
-// Search memory.
-std::span<uint8_t> SearchMemory(std::span<uint8_t> src,
-                                std::span<const uint8_t> sub) {
-  if (src.empty() || sub.empty() || src.size() < sub.size()) {
-    return {};
-  }
-  auto it = std::search(src.begin(), src.end(),
-                        std::boyer_moore_searcher(sub.begin(), sub.end()));
-  if (it != src.end()) {
-    return src.subspan(std::distance(src.begin(), it));
-  }
-  return {};
 }
 
 uint64_t Fnv1aHash(std::span<const std::byte> bytes) {

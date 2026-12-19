@@ -1,9 +1,3 @@
-[submodule "mini_gzip"]
-	path = mini_gzip
-	url = https://github.com/Bush2021/mini_gzip
 [submodule "detours"]
 	path = detours
 	url = https://github.com/microsoft/Detours
-[submodule "zstd"]
-	path = zstd
-	url = https://github.com/facebook/zstd.git

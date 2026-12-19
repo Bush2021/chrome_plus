@@ -41,16 +41,6 @@ const std::wstring& GetIniPath();
 std::vector<std::wstring> StringSplit(std::wstring_view str,
                                       const wchar_t delim,
                                       std::wstring_view enclosure = L"");
-std::vector<std::string> StringSplit(std::string_view str,
-                                     const char delim,
-                                     std::string_view enclosure = "");
-
-// HTML compression functions
-void compression_html(std::string& html);
-
-bool ReplaceStringInPlace(std::string& subject,
-                          std::string_view search,
-                          std::string_view replace);
 
 bool ReplaceStringInPlace(std::wstring& subject,
                           std::wstring_view search,
@@ -60,10 +50,6 @@ std::wstring QuoteSpaceIfNeeded(const std::wstring& str);
 
 std::wstring JoinArgsString(const std::vector<std::wstring>& lines,
                             std::wstring_view delimiter);
-
-// Memory and module search functions
-std::span<uint8_t> SearchMemory(std::span<uint8_t> src,
-                                std::span<const uint8_t> sub);
 
 // Returns the 64-bit FNV-1a hash of `bytes`. Not collision resistant.
 uint64_t Fnv1aHash(std::span<const std::byte> bytes);
