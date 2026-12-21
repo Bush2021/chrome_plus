@@ -46,11 +46,6 @@ bool ReplaceStringInPlace(std::wstring& subject,
                           std::wstring_view search,
                           std::wstring_view replace);
 
-std::wstring QuoteSpaceIfNeeded(const std::wstring& str);
-
-std::wstring JoinArgsString(const std::vector<std::wstring>& lines,
-                            std::wstring_view delimiter);
-
 // Returns the 64-bit FNV-1a hash of `bytes`. Not collision resistant.
 uint64_t Fnv1aHash(std::span<const std::byte> bytes);
 

@@ -21,8 +21,8 @@
 #include <string_view>
 #include <vector>
 
+#include "command_line.h"
 #include "config.h"
-#include "portable.h"
 
 // Global variable definitions
 HMODULE hInstance = nullptr;
@@ -194,31 +194,6 @@ bool ReplaceStringInPlace(std::wstring& subject,
     find = true;
   }
   return find;
-}
-
-std::wstring QuoteSpaceIfNeeded(const std::wstring& str) {
-  if (!str.contains(L' ')) {
-    return str;
-  }
-
-  std::wstring escaped(L"\"");
-  for (auto c : str) {
-    if (c == L'"') {
-      escaped += L'"';
-    }
-    escaped += c;
-  }
-  escaped += L'"';
-  return escaped;
-}
-
-std::wstring JoinArgsString(const std::vector<std::wstring>& lines,
-                            std::wstring_view delimiter) {
-  if (lines.empty()) {
-    return L"";
-  }
-  return lines | std::views::transform(QuoteSpaceIfNeeded) |
-         std::views::join_with(delimiter) | std::ranges::to<std::wstring>();
 }
 
 uint64_t Fnv1aHash(std::span<const std::byte> bytes) {

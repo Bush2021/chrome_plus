@@ -131,6 +131,7 @@ add_library(chrome_plus SHARED
   src/appid.cc
   src/chrome++.cc
   src/chrome++.rc
+  src/command_line.cc
   src/config.cc
   src/diagnostics.cc
   src/green.cc

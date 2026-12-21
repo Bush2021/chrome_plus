@@ -11,6 +11,7 @@
 
 #include "aboutpage.h"
 #include "appid.h"
+#include "command_line.h"
 #include "config.h"
 #include "diagnostics.h"
 #include "green.h"
