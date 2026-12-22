@@ -16,6 +16,7 @@ namespace {
 
 constexpr UINT kDefaultDpi = 96;
 POINT lbutton_down_point = {-1, -1};
+POINT mbutton_down_point = {-1, -1};
 
 constexpr UINT_PTR kHoverTabTimerId = 0x68764254;  // 'hvBT'
 // Non-null while a dwell timer is armed on that top-level window.
@@ -35,34 +36,9 @@ std::optional<POINT> last_hover_move_point;
 // beyond the jitter threshold.
 std::optional<POINT> wheel_switch_point;
 
-enum class KeepTabTrigger {
-  kRightClick = 0,
-  kMiddleClick,
-  kCloseButton,
-  kKeyboardShortcut,
-  kCount,
-};
-
-// This implements tick fault tolerance to prevent users from directly closing
-// the window when they click too fast. Also uses pre-computed `tab_count` to
-// avoid redundant `FindPageTabPane` traversal.
-bool IsNeedKeep(int tab_count, KeepTabTrigger trigger) {
-  // `tab_count` will be 0 if `config.IsKeepLastTab()` is false.
-  if (tab_count == 0) {
-    return false;
-  }
-
-  bool keep_tab = (tab_count == 1);
-  static ULONGLONG
-      last_closing_tab_ticks[static_cast<int>(KeepTabTrigger::kCount)] = {};
-  const int trigger_index = static_cast<int>(trigger);
-  const ULONGLONG now = GetTickCount64();
-  const ULONGLONG tick = now - last_closing_tab_ticks[trigger_index];
-  last_closing_tab_ticks[trigger_index] = now;
-  if (tick > 50 && tick <= 250 && tab_count == 2) {
-    keep_tab = true;
-  }
-  return keep_tab;
+// Whether closing the tab under the cursor would close the window.
+bool ClosesLastTab(const TabHitResult& hit) {
+  return hit.tab_count == 1 && hit.tab_to_close;
 }
 
 // Closing the only tab this way leaves the window open.
@@ -326,7 +302,13 @@ bool HandleDoubleClick(const MOUSEHOOKSTRUCT* pmouse) {
                      hit ? L"on the close button" : L"not on a tab");
     return false;
   }
-  if (hit->tab_count == 1) {
+  if (config.IsKeepLastTab() && hit->tab_to_close != hit->tab) {
+    // The command below would close the tab that Chrome selected instead.
+    DebugLog(L"Double-click at {}: the tab is closing already", PointText(pt));
+    return true;
+  }
+  NoteClosingTab(hit->tab_to_close);
+  if (ClosesLastTab(*hit)) {
     ReplaceLastTab(hwnd);
     DebugLog(L"Double-click at {}: replaced the last tab with a new one",
              PointText(pt));
@@ -350,7 +332,8 @@ bool HandleRightClick(const MOUSEHOOKSTRUCT* pmouse) {
     LogPassedGesture(L"Right-click", pt, L"not on a tab");
     return false;
   }
-  if (IsNeedKeep(hit->tab_count, KeepTabTrigger::kRightClick)) {
+  NoteClosingTab(hit->tab_to_close);
+  if (ClosesLastTab(*hit)) {
     ReplaceLastTab(hwnd);
     DebugLog(L"Right-click at {}: replaced the last tab with a new one",
              PointText(pt));
@@ -377,8 +360,17 @@ bool HandleMiddleClick(const MOUSEHOOKSTRUCT* pmouse) {
     LogPassedGesture(L"Middle click", pt, L"not on a tab");
     return false;
   }
+  // Chrome closes a tab only when the button goes down and up on it
+  // (`Tab::OnMouseReleased` in chrome/browser/ui/views/tabs/tab.cc).
+  RECT rect;
+  if (FAILED(hit->tab->get_CurrentBoundingRectangle(&rect)) ||
+      !PtInRect(&rect, mbutton_down_point)) {
+    LogPassedGesture(L"Middle click", pt, L"the button went down elsewhere");
+    return false;
+  }
 
-  if (IsNeedKeep(hit->tab_count, KeepTabTrigger::kMiddleClick)) {
+  NoteClosingTab(hit->tab_to_close);
+  if (ClosesLastTab(*hit)) {
     ReplaceLastTab(hwnd);
     DebugLog(L"Middle click at {}: replaced the last tab with a new one",
              PointText(pt));
@@ -400,7 +392,8 @@ bool HandleCloseButton(const MOUSEHOOKSTRUCT* pmouse) {
   if (!hit || !hit->on_close_button) {
     return false;
   }
-  if (!IsNeedKeep(hit->tab_count, KeepTabTrigger::kCloseButton)) {
+  NoteClosingTab(hit->tab_to_close);
+  if (!ClosesLastTab(*hit)) {
     DebugLog(L"Close button at {}: {} tabs, passed to Chrome", PointText(pt),
              hit->tab_count);
     return false;
@@ -518,6 +511,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
     case WM_MBUTTONDOWN:
     case WM_NCMBUTTONDOWN:
       CancelHoverTabTimer();
+      mbutton_down_point = pmouse->pt;
       closing_tab_by_middle = false;
       return false;
     case WM_RBUTTONDOWN:
@@ -613,6 +607,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       }
       return false;
     case WM_MBUTTONDBLCLK:
+      mbutton_down_point = pmouse->pt;
       return closing_tab_by_middle &&
              Swallow(L"WM_MBUTTONDBLCLK", pmouse->pt, kAfterClose);
     case WM_RBUTTONDBLCLK:
@@ -636,13 +631,13 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
   HWND root_owner = GetAncestor(foreground, GA_ROOTOWNER);
   HWND hwnd = root_owner ? root_owner : foreground;
 
-  const auto tab_count = FindTabCount(hwnd);
+  const auto tabs = FindOpenTabs(hwnd);
   const wchar_t* key = wParam == 'W' ? L"Ctrl+W" : L"Ctrl+F4";
 
-  // Unknown tab count means this may be a popup or extension window without
+  // No tabs means this may be a popup or extension window without
   // visible tab UI. Do not apply keep-last-tab; let Chrome handle the close
   // normally.
-  if (!tab_count.has_value()) {
+  if (!tabs || tabs->count == 0) {
     DebugLog(L"{}: no tab strip in the window, passed to Chrome", key);
     return false;
   }
@@ -651,13 +646,12 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
   // in chrome/browser/ui/accelerator_table.cc), but only when Windows marks the
   // repeats. In fullscreen the page comes first, and it can use each of them.
   if (HIWORD(lParam) & KF_REPEAT) {
-    return *tab_count == 1 || !IsWindowFullScreen(hwnd);
+    return tabs->count == 1 || !IsWindowFullScreen(hwnd);
   }
 
-  const bool need_keep =
-      IsNeedKeep(tab_count.value(), KeepTabTrigger::kKeyboardShortcut);
-  if (!need_keep) {
-    DebugLog(L"{}: {} tabs, passed to Chrome", key, *tab_count);
+  NoteClosingTab(tabs->selected);
+  if (tabs->count > 1) {
+    DebugLog(L"{}: {} tabs, passed to Chrome", key, tabs->count);
     return false;
   }
 

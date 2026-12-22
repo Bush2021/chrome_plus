@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 #include <thread>
@@ -99,6 +100,8 @@ TEST_F(TabsTest, RightClickClosesATabWithDevToolsOpen) {
 // Regression: 085aca9 fix: quick clicking on close button triggers double-click
 // close command
 TEST_F(TabsTest, QuickClicksOnCloseButtonsCloseThoseTabs) {
+  // The next button is under the cursor only once the tabs have moved.
+  SetAnimations(false);
   Start(L"", {L"One", L"Two", L"Three", L"Four"});
   DoubleClick(CloseButtonPoint(L"One"));
   EXPECT_TRUE(PagesBecome({"Four", "Three"}));
@@ -171,6 +174,8 @@ TEST_F(TabsTest, KeepsTheLastTabOnItsCloseButton) {
   EXPECT_TRUE(IsReplaced("Only"));
 }
 
+// A tab that slides out still looks open to Chrome++, so quick gestures on the
+// last tabs can close the window.
 // Regression: #32
 // Regression: #59
 TEST_F(TabsTest, KeepsTheLastTabOnQuickCtrlW) {
@@ -178,9 +183,7 @@ TEST_F(TabsTest, KeepsTheLastTabOnQuickCtrlW) {
   for (int i = 0; i < 3; ++i) {
     Press({VK_CONTROL}, 'W');
   }
-  std::this_thread::sleep_for(2s);
-  EXPECT_EQ(chrome_->Browsers().size(), 1u);
-  EXPECT_EQ(Pages().size(), 1u);
+  EXPECT_TRUE(IsReplaced("Only"));
 }
 
 // Chrome++ once took each repeat of the held key for a press, and replaced the
@@ -252,6 +255,98 @@ TEST_F(TabsTest, HeldCtrlWReachesThePageInFullscreen) {
   KeyUp('W');
   KeyUp(VK_CONTROL);
   EXPECT_TRUE(PagesBecome({"5", "Other"}));
+}
+
+// Chrome closes no tab then, but Chrome++ once took the one under the release
+// for closed, and the next Ctrl+W replaced the last tab.
+TEST_F(TabsTest, MiddleClickReleasedOnAnotherTabClosesNone) {
+  Start(L"", {L"One", L"Two"});
+  const POINT one = TabPoint(L"One");
+  ButtonDown(TabPoint(L"Two"), Button::kMiddle);
+  ButtonUp(one, Button::kMiddle);
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+TEST_F(TabsTest, KeepsTheLastTabOnQuickMiddleClicks) {
+  Start(L"", {L"One", L"Two", L"Three"});
+  const POINT one = TabPoint(L"One");
+  for (int i = 0; i < 5; ++i) {
+    Click(one, Button::kMiddle);
+  }
+  EXPECT_TRUE(IsReplaced("Three"));
+}
+
+TEST_F(TabsTest, KeepsTheLastTabOnQuickRightClicks) {
+  Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
+  const POINT one = TabPoint(L"One");
+  for (int i = 0; i < 5; ++i) {
+    Click(one, Button::kRight);
+  }
+  EXPECT_TRUE(IsReplaced("Three"));
+}
+
+// A vertical tab that is closing ignores clicks. A horizontal one passes them
+// on to the next tab.
+TEST_F(TabsTest, KeepsTheLastVerticalTabOnQuickRightClicks) {
+  Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  const POINT one = TabPoint(L"One");
+  for (int i = 0; i < 5; ++i) {
+    Click(one, Button::kRight);
+  }
+  EXPECT_TRUE(IsReplaced("Three"));
+}
+
+TEST_F(TabsTest, KeepsTheLastTabOnQuickClicksOnCloseButtons) {
+  Start(L"", {L"One", L"Two"});
+  DoubleClick(CloseButtonPoint(L"One"));
+  // The second click lands on the button of the tab that slides out, which
+  // closes the next tab, or beside it when Chrome has drawn a frame since.
+  EXPECT_TRUE(IsReplaced("One"));
+}
+
+// Chrome++ once took the second of two quick presses for one on the last tab
+// and closed the third tab too.
+TEST_F(TabsTest, QuickCtrlWClosesATabEach) {
+  SetAnimations(false);
+  Start(L"", {L"One", L"Two", L"Three"});
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+TEST_F(TabsTest, CtrlWOnATabThatStayedKeepsTheOthers) {
+  Start(L"", {L"Other"});
+  const std::string page = devtools_->OpenTab(Narrow(Page(
+      L"Stay", L"<script>onbeforeunload = e => e.preventDefault()</script>")));
+  ASSERT_TRUE(PagesBecome({"Other", "Stay"}));
+  // Chrome asks only for a page that the person has used.
+  Click(PagePoint());
+  ASSERT_TRUE(WaitUntil([&] {
+    return devtools_->Evaluate(
+               page, "String(navigator.userActivation.hasBeenActive)") ==
+           "true";
+  }));
+  const auto asks = [&] {
+    return std::ranges::any_of(chrome_->Windows(pid_), [&](HWND window) {
+      return !ui_.FindByClass(window, L"MdTextButton").empty();
+    });
+  };
+  for (int i = 0; i < 2; ++i) {
+    Press({VK_CONTROL}, 'W');
+    ASSERT_TRUE(WaitUntil(asks));
+    Press(VK_ESCAPE);
+    ASSERT_TRUE(WaitUntil(std::not_fn(asks)));
+  }
+  EXPECT_TRUE(PagesStay({"Other", "Stay"}));
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(WaitUntil(asks));
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Other"}));
 }
 
 // Regression: d96ffd0 fix: directly return false for 'IsNeedKeep' when

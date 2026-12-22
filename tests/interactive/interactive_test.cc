@@ -77,7 +77,14 @@ void InteractiveTest::SetUp() {
   }
   // UI Automation and SendInput then agree on physical pixels.
   ::SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+  // Windows Sandbox turns this off, and then a closing tab is gone at once.
+  SetAnimations(true);
   ChromeTest::SetUp();
+}
+
+void InteractiveTest::SetAnimations(bool on) {
+  ::SystemParametersInfoW(SPI_SETCLIENTAREAANIMATION, 0,
+                          reinterpret_cast<void*>(static_cast<INT_PTR>(on)), 0);
 }
 
 void InteractiveTest::TearDown() {

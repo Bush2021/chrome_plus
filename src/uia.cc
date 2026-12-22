@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <initializer_list>
 #include <optional>
 #include <string_view>
@@ -78,6 +79,16 @@ struct TabUiCache {
   TabContainer container;
 };
 
+// A tab closed by a gesture that Chrome++ saw. Chrome keeps it in the tree
+// while it slides out, 200 ms or more, and a page with an unload handler keeps
+// its tab for longer. UI Automation shows no difference from an open tab: even
+// `IsSelected` stays as it was.
+// (`TabContainer::RemoveTab` in chrome/browser/ui/views/tabs/tab_container.cc)
+struct ClosingTab {
+  ComPtr<IUIAutomationElement> element;
+  ULONGLONG since_ticks = 0;
+};
+
 // TODO: Evaluate `IUIAutomationCacheRequest` and `BuildCache` for tab
 // enumeration if tab scans become a measurable hot path.
 struct UiaSession {
@@ -92,6 +103,7 @@ struct UiaSession {
   ComPtr<IUIAutomationCacheRequest> raw_view_request;
   CachedClassConditions class_conditions;
   TabUiCache tab_ui_cache;
+  std::vector<ClosingTab> closing_tabs;
 };
 
 UiaSession& GetThreadLocalUiaSession() {
@@ -337,58 +349,6 @@ bool IsValidBookmark(const ComPtr<IUIAutomationElement>& element) {
          (view.contains(L':') || view.contains(L'.'));
 }
 
-// Walker-based traversal has a blind spot on Chrome 152+'s unified tab strip:
-// Chromium materializes the accessibility subtree below `TabStripView`
-// lazily, and until a scoped FindFirst/FindAll has touched it, walker
-// navigation (raw and control view alike) reports the node as childless --
-// Find queries reach the tabs regardless. Callers must therefore only anchor
-// this traversal on containers that were themselves resolved via a scoped
-// Find (`FindTabContainerInRegion` guarantees that order); anchoring on a
-// walker-discovered node such as `TabStripView` can silently count zero.
-// Observed on Canary 152.0.7956.0 while debugging issue #275.
-template <typename Visitor>
-bool TraverseDescendantsRaw(const UiaSession& session,
-                            const ComPtr<IUIAutomationElement>& root,
-                            Visitor visitor) {
-  if (!root || !session.raw_view_walker) {
-    return false;
-  }
-
-  std::vector<ComPtr<IUIAutomationElement>> stack;
-  auto push_children = [&](const ComPtr<IUIAutomationElement>& parent) {
-    ComPtr<IUIAutomationElement> child;
-    if (FAILED(session.raw_view_walker->GetFirstChildElement(
-            parent.Get(), child.ReleaseAndGetAddressOf()))) {
-      return;
-    }
-    while (child) {
-      stack.emplace_back(child);
-      ComPtr<IUIAutomationElement> next;
-      if (FAILED(session.raw_view_walker->GetNextSiblingElement(
-              child.Get(), next.ReleaseAndGetAddressOf()))) {
-        break;
-      }
-      child = std::move(next);
-    }
-  };
-
-  // Seed the stack with root's direct children, not root itself, so the
-  // visitor is only called on actual descendants.
-  push_children(root);
-
-  while (!stack.empty()) {
-    auto node = std::move(stack.back());
-    stack.pop_back();
-    if (visitor(node)) {
-      return true;
-    }
-
-    push_children(node);
-  }
-
-  return false;
-}
-
 ComPtr<IUIAutomationElement> FindFirstDescendantByClass(
     const ComPtr<IUIAutomationElement>& root,
     const ComPtr<IUIAutomationCondition>& class_condition) {
@@ -402,24 +362,6 @@ ComPtr<IUIAutomationElement> FindFirstDescendantByClass(
     return nullptr;
   }
   return hit;
-}
-
-std::optional<int> CountDescendantsByClassRaw(
-    const UiaSession& session,
-    const ComPtr<IUIAutomationElement>& root,
-    std::wstring_view class_name) {
-  if (!root || !session.raw_view_walker) {
-    return std::nullopt;
-  }
-
-  int count = 0;
-  TraverseDescendantsRaw(session, root, [&](const auto& node) {
-    if (HasClassName(node, {class_name})) {
-      ++count;
-    }
-    return false;
-  });
-  return count;
 }
 
 ComPtr<IUIAutomationElement> FindSiblingByClasses(
@@ -684,16 +626,6 @@ TreeScope GetTabElementScope(TabContainerKind kind) {
   // known to be credible.
   return kind == TabContainerKind::kHorizontal ? TreeScope_Children
                                                : TreeScope_Subtree;
-}
-
-std::wstring_view GetTabElementClassName(TabContainerKind kind) {
-  switch (kind) {
-    case TabContainerKind::kHorizontal:
-      return L"Tab";
-    case TabContainerKind::kUnified:
-      return L"TabView";
-  }
-  return L"Tab";
 }
 
 const ComPtr<IUIAutomationCondition>& GetTabElementCondition(
@@ -1045,28 +977,124 @@ bool IsOnTabCloseButton(const UiaSession& session,
 // tab there (issue #299). Hit-testing keeps the control view because the
 // hidden tabs still report their strip rectangle, which overlaps the
 // bookmark bar on the fullscreen New Tab page. The raw view also returns tabs
-// hidden in a collapsed group; `IsSelected` filters the result either way.
-ComPtr<IUIAutomationElement> FindSelectedTabElement(
+// hidden in a collapsed group. A tree walker can't replace the search: the
+// unified strip of Chrome 152 creates the accessibility nodes of its tabs only
+// when a Find reaches them, and until then a walker sees none (issue #275).
+std::vector<ComPtr<IUIAutomationElement>> FindRawTabElements(
     const UiaSession& session,
     const TabContainer& tab_container) {
+  std::vector<ComPtr<IUIAutomationElement>> tabs;
   ComPtr<IUIAutomationElementArray> tab_elements;
+  int length = 0;
   if (FAILED(tab_container.element->FindAllBuildCache(
           GetTabElementScope(tab_container.kind),
           GetTabElementCondition(session, tab_container.kind).Get(),
           session.raw_view_request.Get(),
-          tab_elements.ReleaseAndGetAddressOf()))) {
-    return nullptr;
+          tab_elements.ReleaseAndGetAddressOf())) ||
+      !tab_elements || FAILED(tab_elements->get_Length(&length))) {
+    return tabs;
   }
-  return FindFirstInArray(tab_elements, IsSelected);
+  for (int i = 0; i < length; ++i) {
+    ComPtr<IUIAutomationElement> tab;
+    if (SUCCEEDED(tab_elements->GetElement(i, tab.ReleaseAndGetAddressOf())) &&
+        tab) {
+      tabs.push_back(std::move(tab));
+    }
+  }
+  return tabs;
 }
 
-std::optional<TabHitResult> BuildTabHitResult(const UiaSession& session,
+ComPtr<IUIAutomationElement> FindSelectedTabElement(
+    const UiaSession& session,
+    const TabContainer& tab_container) {
+  const auto tabs = FindRawTabElements(session, tab_container);
+  const auto selected = std::ranges::find_if(tabs, IsSelected);
+  return selected == tabs.end() ? nullptr : *selected;
+}
+
+bool IsSameElement(const UiaSession& session,
+                   const ComPtr<IUIAutomationElement>& a,
+                   const ComPtr<IUIAutomationElement>& b) {
+  BOOL same = FALSE;
+  return SUCCEEDED(
+             session.automation->CompareElements(a.Get(), b.Get(), &same)) &&
+         same;
+}
+
+bool IsClosing(const UiaSession& session,
+               const ComPtr<IUIAutomationElement>& tab) {
+  return std::ranges::any_of(
+      session.closing_tabs, [&](const ClosingTab& closing) {
+        return IsSameElement(session, closing.element, tab);
+      });
+}
+
+// The tabs that stay in the window, with those hidden in a collapsed group.
+std::vector<ComPtr<IUIAutomationElement>> FindOpenTabElements(
+    UiaSession* session,
+    const TabContainer& tab_container) {
+  // Far longer than a tab takes to close: a slow computer draws few frames.
+  constexpr ULONGLONG kMaxClosingMs = 2000;
+  const ULONGLONG now = GetTickCount64();
+  std::erase_if(session->closing_tabs, [now](const ClosingTab& closing) {
+    return now - closing.since_ticks > kMaxClosingMs;
+  });
+
+  auto tabs = FindRawTabElements(*session, tab_container);
+  if (session->closing_tabs.empty()) {
+    return tabs;
+  }
+  // Chrome selects another tab once the selected one closes. While none is, the
+  // tab noted last is open: Chrome hasn't got to it yet, its page asked the
+  // person to stay, or it is pinned and Chrome wants Ctrl+W twice. The tabs
+  // noted before it only look selected.
+  if (std::ranges::none_of(tabs, [&](const auto& tab) {
+        return !IsClosing(*session, tab) && IsSelected(tab);
+      })) {
+    const auto last = std::ranges::find_last_if(
+        session->closing_tabs,
+        [](const ClosingTab& closing) { return IsSelected(closing.element); });
+    if (!last.empty()) {
+      session->closing_tabs.erase(last.begin());
+    }
+  }
+  std::erase_if(tabs,
+                [&](const auto& tab) { return IsClosing(*session, tab); });
+  return tabs;
+}
+
+// What Chrome closes when `tab` is clicked to close it. A horizontal tab that
+// is closing passes the click on to the next open one, so that each of a few
+// quick clicks closes a tab. A vertical one ignores it.
+// (`TabContainer::GetModelIndexOfFirstNonClosingTab` in
+// chrome/browser/ui/views/tabs/tab_container.cc)
+ComPtr<IUIAutomationElement> FindTabToClose(
+    const UiaSession& session,
+    const TabContainer& tab_container,
+    const ComPtr<IUIAutomationElement>& tab) {
+  if (!IsClosing(session, tab)) {
+    return tab;
+  }
+  if (tab_container.kind != TabContainerKind::kHorizontal) {
+    return nullptr;
+  }
+  const auto tabs = FindRawTabElements(session, tab_container);
+  auto next = std::ranges::find_if(tabs, [&](const auto& other) {
+    return IsSameElement(session, tab, other);
+  });
+  next = std::find_if(next, tabs.end(), [&](const auto& other) {
+    return !IsClosing(session, other);
+  });
+  return next == tabs.end() ? nullptr : *next;
+}
+
+std::optional<TabHitResult> BuildTabHitResult(UiaSession* session,
                                               const TabContainer& tab_container,
                                               POINT pt,
                                               bool need_count,
                                               bool need_close_button) {
   const auto tab_element =
-      FindFirstInArray(FindTabElements(session, tab_container),
+      FindFirstInArray(FindTabElements(*session, tab_container),
                        [pt](const ComPtr<IUIAutomationElement>& tab) {
                          return ContainsPoint(tab, pt);
                        });
@@ -1074,22 +1102,16 @@ std::optional<TabHitResult> BuildTabHitResult(const UiaSession& session,
     return std::nullopt;
   }
 
-  int tab_count = 0;
-  if (need_count) {
-    const auto raw_count =
-        CountDescendantsByClassRaw(session, tab_container.element,
-                                   GetTabElementClassName(tab_container.kind));
-    if (!raw_count) {
-      return std::nullopt;
-    }
-    tab_count = *raw_count;
-  }
-
   TabHitResult hit_result;
   hit_result.tab = tab_element;
-  hit_result.tab_count = need_count ? tab_count : 0;
+  if (need_count) {
+    hit_result.tab_count =
+        static_cast<int>(FindOpenTabElements(session, tab_container).size());
+    hit_result.tab_to_close =
+        FindTabToClose(*session, tab_container, tab_element);
+  }
   hit_result.on_close_button =
-      need_close_button && IsOnTabCloseButton(session, tab_element, pt);
+      need_close_button && IsOnTabCloseButton(*session, tab_element, pt);
   return hit_result;
 }
 
@@ -1328,7 +1350,7 @@ std::optional<TabHitResult> FindTabHitResult(POINT pt,
     return std::nullopt;
   }
 
-  return BuildTabHitResult(*session, ui->container, pt, need_count,
+  return BuildTabHitResult(session, ui->container, pt, need_count,
                            need_close_button);
 }
 
@@ -1388,27 +1410,36 @@ bool IsWindowFullScreen(HWND hwnd) {
          window_rect.bottom == monitor_info.rcMonitor.bottom;
 }
 
-std::optional<int> FindTabCount(HWND hwnd) {
+std::optional<OpenTabs> FindOpenTabs(HWND hwnd) {
   UiaSession* session = GetUiaSession();
   if (!session) {
     return std::nullopt;
   }
 
   // The rectangle is unused here; the validated resolve proves the cached
-  // container is still alive so the raw count below cannot silently return 0
-  // over a dead element.
+  // container is still alive, so the search below can't find nothing in a dead
+  // element.
   RECT region_rect;
   TabUiCache* ui = GetValidatedTabUi(session, hwnd, &region_rect);
   if (!ui) {
     return std::nullopt;
   }
 
-  // Raw view is required: tabs inside a collapsed tab group are hidden from
-  // control view but still present in the raw tree, and they must be counted so
-  // `keep_tab` does not mistake the last visible tab for the last tab overall.
-  // Scoping the raw traversal to a credible tab container keeps it cheap.
-  return CountDescendantsByClassRaw(*session, ui->container.element,
-                                    GetTabElementClassName(ui->container.kind));
+  std::vector<ComPtr<IUIAutomationElement>> tabs =
+      FindOpenTabElements(session, ui->container);
+  OpenTabs open_tabs{.count = static_cast<int>(tabs.size())};
+  std::erase_if(tabs, std::not_fn(IsSelected));
+  if (tabs.size() == 1) {
+    open_tabs.selected = tabs.front();
+  }
+  return open_tabs;
+}
+
+void NoteClosingTab(const ComPtr<IUIAutomationElement>& tab) {
+  UiaSession* session = GetUiaSession();
+  if (session && tab) {
+    session->closing_tabs.push_back({tab, GetTickCount64()});
+  }
 }
 
 // The wheel path used `IUIAutomation::ElementFromPoint`, whose HWND routing

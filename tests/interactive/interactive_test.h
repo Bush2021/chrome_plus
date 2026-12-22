@@ -38,6 +38,10 @@ class InteractiveTest : public ChromeTest {
   void SetUp() override;
   void TearDown() override;
 
+  // Sets what "Animation effects" in Windows Settings does, until the person
+  // signs out.
+  static void SetAnimations(bool on);
+
   // Starts Chrome with `ini` and a tab for each of `urls`, the last one
   // selected, and puts its window in front.
   void StartWithUrls(std::wstring_view ini,
