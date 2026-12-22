@@ -199,3 +199,23 @@ set_property(
   TARGET detours chrome_plus
   PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE
 )
+
+# `build test` builds and runs the tests; other builds leave them out.
+set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
+set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
+add_subdirectory(googletest EXCLUDE_FROM_ALL)
+# GoogleTest sets its own flags, which conflict with this project's.
+set_property(TARGET gtest gtest_main PROPERTY COMPILE_OPTIONS "")
+
+add_executable(chrome_plus_tests EXCLUDE_FROM_ALL
+  src/command_line.cc
+  src/localepak.cc
+  tests/appid_test.cc
+  tests/command_line_test.cc
+  tests/localepak_test.cc
+)
+target_include_directories(chrome_plus_tests PRIVATE src)
+target_link_libraries(chrome_plus_tests PRIVATE
+  gtest_main
+  shell32
+)

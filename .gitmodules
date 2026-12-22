@@ -1,3 +1,6 @@
 [submodule "detours"]
 	path = detours
 	url = https://github.com/microsoft/Detours
+[submodule "googletest"]
+	path = googletest
+	url = https://github.com/google/googletest

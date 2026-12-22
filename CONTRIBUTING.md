@@ -23,6 +23,9 @@ Reports and pull requests that are mostly unchecked AI output are closed without
 - Follow the Google C++ Style Guide and `.clang-format`. Use the C++23 standard library where the data is already in a standard type and it costs no size or speed. Raw Win32 buffers use `memcpy` and other C calls directly.
 - Keep `version.dll` small. A new dependency or a heavy library feature needs a reason.
 - Comments explain why. For Chromium or Windows behavior that isn't obvious, cite the Chromium source file or the Microsoft Learn page.
-- The hook, UIA and input code has no automated tests. Put the built `version.dll` next to `chrome.exe` of a test copy of Chrome and try the change. `debug_log=1` and `DebugLog` calls at decision points show what the code decided.
+- Every fixed bug is a test case. A fix comes with a test that fails without it, marked `// Regression: #<issue>`. Put a test in the first of these that can hold it:
+  - `tests/*_test.cc`: logic that decides from its inputs alone, such as command-line handling, in a function the test can call.
+- `.\build test` builds the tests and runs them.
+- For what the tests don't cover, put the built `version.dll` next to `chrome.exe` of a test copy of Chrome and try the change. `debug_log=1` and `DebugLog` calls at decision points show what the code decided.
 - Commit subjects follow Conventional Commits (`fix:`, `feat:`, `perf:`, `refactor:`, `docs:`, `build:`, `ci:`): imperative, no trailing period. Release notes are grouped by these prefixes.
 - One change per pull request. Don't change the version.
