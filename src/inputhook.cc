@@ -30,13 +30,40 @@ void InsertByPriority(std::vector<HandlerEntry<Handler>>& handlers,
                   HandlerEntry<Handler>{std::move(handler), value});
 }
 
+// Whether a press repeats the one before it because the key is held.
+// `KF_REPEAT` can miss that: `SendKey` lets go of a key that the person still
+// holds, and Windows now and then forgets a held key. Another window can get
+// the person's release, so a press much later than a held key takes to repeat,
+// even while Chrome is busy, is a new one.
+bool IsRepeat(WPARAM vk, LPARAM lParam) {
+  constexpr ULONGLONG kMaxRepeatDelayMs = 3000;
+  static WPARAM last_vk = 0;
+  static ULONGLONG last_down_ticks = 0;
+  const WORD flags = HIWORD(lParam);
+  // `SendKey` sends keys without a scan code.
+  if (LOBYTE(flags) == 0) {
+    return flags & KF_REPEAT;
+  }
+  const ULONGLONG now = GetTickCount64();
+  const bool held = vk == last_vk && now - last_down_ticks < kMaxRepeatDelayMs;
+  if (!(flags & KF_UP)) {
+    last_vk = vk;
+    last_down_ticks = now;
+  } else if (vk == last_vk) {
+    last_vk = 0;
+  }
+  return held || (flags & KF_REPEAT);
+}
+
 HHOOK keyboard_hook = nullptr;
 HHOOK mouse_hook = nullptr;
 
 LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
   if (nCode == HC_ACTION) {
+    const LPARAM key =
+        IsRepeat(wParam, lParam) ? lParam | (KF_REPEAT << 16) : lParam;
     for (const auto& entry : keyboard_handlers) {
-      if (entry.handler(wParam, lParam)) {
+      if (entry.handler(wParam, key)) {
         return 1;
       }
     }

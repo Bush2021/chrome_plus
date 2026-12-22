@@ -708,28 +708,6 @@ const ComPtr<IUIAutomationCondition>& GetTabElementCondition(
   return session.class_conditions.tab;
 }
 
-bool IsWindowFullScreen(HWND hwnd) {
-  RECT window_rect;
-  if (!GetWindowRect(hwnd, &window_rect)) {
-    return false;
-  }
-
-  const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
-  if (!monitor) {
-    return false;
-  }
-
-  MONITORINFO monitor_info = {sizeof(monitor_info)};
-  if (!GetMonitorInfoW(monitor, &monitor_info)) {
-    return false;
-  }
-
-  return window_rect.left == monitor_info.rcMonitor.left &&
-         window_rect.top == monitor_info.rcMonitor.top &&
-         window_rect.right == monitor_info.rcMonitor.right &&
-         window_rect.bottom == monitor_info.rcMonitor.bottom;
-}
-
 // Resolves the tab container inside an already validated tab strip region.
 // The region subtree is content-free, so scoped `FindFirst` is safe here. Trust
 // is anchored on the region itself: popup windows expose no
@@ -1386,6 +1364,28 @@ bool SelectTab(const TabHitResult& hit_result) {
     return false;
   }
   return true;
+}
+
+bool IsWindowFullScreen(HWND hwnd) {
+  RECT window_rect;
+  if (!GetWindowRect(hwnd, &window_rect)) {
+    return false;
+  }
+
+  const HMONITOR monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+  if (!monitor) {
+    return false;
+  }
+
+  MONITORINFO monitor_info = {sizeof(monitor_info)};
+  if (!GetMonitorInfoW(monitor, &monitor_info)) {
+    return false;
+  }
+
+  return window_rect.left == monitor_info.rcMonitor.left &&
+         window_rect.top == monitor_info.rcMonitor.top &&
+         window_rect.right == monitor_info.rcMonitor.right &&
+         window_rect.bottom == monitor_info.rcMonitor.bottom;
 }
 
 std::optional<int> FindTabCount(HWND hwnd) {

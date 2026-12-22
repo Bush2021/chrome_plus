@@ -622,7 +622,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
   return false;
 }
 
-bool HandleKeepTab(WPARAM wParam) {
+bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
   if (!config.IsKeepLastTab()) {
     return false;
   }
@@ -645,6 +645,13 @@ bool HandleKeepTab(WPARAM wParam) {
   if (!tab_count.has_value()) {
     DebugLog(L"{}: no tab strip in the window, passed to Chrome", key);
     return false;
+  }
+
+  // Chrome closes one tab however long the keys are held (`IsCommandRepeatable`
+  // in chrome/browser/ui/accelerator_table.cc), but only when Windows marks the
+  // repeats. In fullscreen the page comes first, and it can use each of them.
+  if (HIWORD(lParam) & KF_REPEAT) {
+    return *tab_count == 1 || !IsWindowFullScreen(hwnd);
   }
 
   const bool need_keep =
@@ -698,7 +705,7 @@ bool TabBookmarkKeyboardHandler(WPARAM wParam, LPARAM lParam) {
   // hover intent.
   CancelHoverTabTimer();
 
-  if (HandleKeepTab(wParam)) {
+  if (HandleKeepTab(wParam, lParam)) {
     return true;
   }
 

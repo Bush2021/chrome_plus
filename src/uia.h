@@ -19,6 +19,7 @@ FindTabHitResult(POINT pt, bool need_count, bool need_close_button);
 // Returns whether it switched to the tab: false when the tab was already
 // selected or the switch failed, which is logged where it fails.
 bool SelectTab(const TabHitResult& hit_result);
+[[nodiscard]] bool IsWindowFullScreen(HWND hwnd);
 [[nodiscard]] std::optional<int> FindTabCount(HWND hwnd);
 [[nodiscard]] bool IsOnTabBar(POINT pt);
 [[nodiscard]] bool IsOnBookmark(POINT pt);

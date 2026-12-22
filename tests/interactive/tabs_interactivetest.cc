@@ -183,6 +183,77 @@ TEST_F(TabsTest, KeepsTheLastTabOnQuickCtrlW) {
   EXPECT_EQ(Pages().size(), 1u);
 }
 
+// Chrome++ once took each repeat of the held key for a press, and replaced the
+// last tab after Chrome had closed the other one.
+TEST_F(TabsTest, HeldCtrlWClosesOneTab) {
+  Start(L"", {L"One", L"Two"});
+  KeyDown(VK_CONTROL);
+  for (int i = 0; i < 10; ++i) {
+    KeyDown('W');
+  }
+  KeyUp('W');
+  KeyUp(VK_CONTROL);
+  EXPECT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// On a CI runner, Windows once lost track of the held key, and marked the next
+// repeat as a press.
+TEST_F(TabsTest, HeldCtrlWClosesOneTabWhenWindowsForgetsTheKey) {
+  Start(L"", {L"One", L"Two"});
+  KeyDown(VK_CONTROL);
+  KeyDown('W');
+  ASSERT_TRUE(PagesBecome({"One"}));
+  KeyDown('W');
+  const DWORD chrome_thread = ::GetWindowThreadProcessId(window_, nullptr);
+  ASSERT_TRUE(::AttachThreadInput(::GetCurrentThreadId(), chrome_thread, true));
+  BYTE keys[256];
+  EXPECT_TRUE(::GetKeyboardState(keys));
+  keys['W'] = 0;
+  EXPECT_TRUE(::SetKeyboardState(keys));
+  KeyDown('W');
+  std::this_thread::sleep_for(500ms);
+  ::AttachThreadInput(::GetCurrentThreadId(), chrome_thread, false);
+  KeyUp('W');
+  KeyUp(VK_CONTROL);
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// A page that keeps Ctrl+W to itself where Chrome lets it, and counts it in its
+// title. A web terminal, for one, deletes a word with each repeat.
+std::wstring CtrlWPage() {
+  return Page(L"0",
+              L"<script>addEventListener('keydown', e => { if (e.key == 'w') { "
+              L"e.preventDefault(); document.title = +document.title + 1 } "
+              L"})</script>");
+}
+
+TEST_F(TabsTest, HeldCtrlWReachesThePageOfAnAppWindow) {
+  StartWithUrls(L"", {L"--app=" + CtrlWPage()});
+  Click(PagePoint());
+  KeyDown(VK_CONTROL);
+  for (int i = 0; i < 5; ++i) {
+    KeyDown('W');
+  }
+  KeyUp('W');
+  KeyUp(VK_CONTROL);
+  EXPECT_TRUE(PagesBecome({"5"}));
+}
+
+TEST_F(TabsTest, HeldCtrlWReachesThePageInFullscreen) {
+  StartWithUrls(L"", {Page(L"Other"), CtrlWPage()});
+  Click(PagePoint());
+  Press(VK_F11);
+  std::this_thread::sleep_for(2s);
+  KeyDown(VK_CONTROL);
+  for (int i = 0; i < 5; ++i) {
+    KeyDown('W');
+  }
+  KeyUp('W');
+  KeyUp(VK_CONTROL);
+  EXPECT_TRUE(PagesBecome({"5", "Other"}));
+}
+
 // Regression: d96ffd0 fix: directly return false for 'IsNeedKeep' when
 // 'keep_last_tab=0'
 TEST_F(TabsTest, ClosesTheLastTabWithKeepLastTabOff) {
