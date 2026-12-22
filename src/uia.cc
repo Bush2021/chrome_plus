@@ -1197,6 +1197,24 @@ ComPtr<IUIAutomationElement> FindBookmarkInAnchor(
       });
 }
 
+// True when the address bar's open suggestions cover `pt`. Chrome 162 draws
+// them inside the browser window, where they leave `BookmarkButton` below them
+// in the tree with its rectangle (issue #162). The frame's own rectangle
+// includes its shadow, which lets clicks through, so test what it holds
+// (chrome/browser/ui/views/omnibox/rounded_omnibox_results_frame.cc).
+bool IsUnderSuggestions(const UiaSession& session,
+                        const ComPtr<IUIAutomationElement>& window_element,
+                        POINT pt) {
+  const auto frame = FindShallowDescendantByClasses(
+      session.control_view_walker.Get(), window_element,
+      {L"RoundedOmniboxResultsFrame"}, /*max_visited=*/32);
+  ComPtr<IUIAutomationElement> suggestions;
+  return frame &&
+         SUCCEEDED(session.control_view_walker->GetFirstChildElement(
+             frame.Get(), suggestions.ReleaseAndGetAddressOf())) &&
+         suggestions && ContainsPoint(suggestions, pt);
+}
+
 // True when `window` hosts web content. WebContents on Windows always carries
 // a `Chrome_RenderWidgetHostHWND` child HWND, kept by Chromium for
 // screen-reader and legacy-trackpad-driver compat
@@ -1236,19 +1254,19 @@ FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
 
   // Main browser window: anchor the scan to `TopContainerView`, the content-
   // free sibling of the page branch. `BookmarkButton` only ever lives in the
-  // bookmark bar beneath it, and the omnibox results popup is mirrored under a
-  // different `BrowserRootView` branch (outside `TopContainerView`), so a
-  // covered `BookmarkButton` is unambiguous -- no narrowing to
-  // `BookmarkBarView` and no former #238 z-order workaround needed. The BFS
-  // (not a root-scoped `FindFirst`) matters on windows that lack
+  // bookmark bar beneath it, so no narrowing to `BookmarkBarView` is needed.
+  // The BFS (not a root-scoped `FindFirst`) matters on windows that lack
   // `TopContainerView`, e.g. undocked DevTools: pre-order `FindFirst` walks
   // the entire renderer tree before failing and switches web-contents
   // accessibility on, the #270 failure mode.
   if (const auto top_container = FindShallowDescendantByClasses(
           session.control_view_walker.Get(), window_element,
           {L"TopContainerView"}, /*max_visited=*/256)) {
-    return FindBookmarkInAnchor(top_container,
-                                session.class_conditions.bookmark_button, pt);
+    const auto bookmark = FindBookmarkInAnchor(
+        top_container, session.class_conditions.bookmark_button, pt);
+    return bookmark && !IsUnderSuggestions(session, window_element, pt)
+               ? bookmark
+               : nullptr;
   }
 
   // `FindBarHost` is a separate widget positioned from

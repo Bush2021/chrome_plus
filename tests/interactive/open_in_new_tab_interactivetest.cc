@@ -224,6 +224,24 @@ TEST_F(BookmarksTest, OpensInANewTabInASecondWindow) {
       WaitUntil([&] { return std::ranges::contains(Pages(), "Marked"); }));
 }
 
+// Regression: #162
+TEST_F(BookmarksTest, SuggestionOverABookmarkOpensInItsTab) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> below = ShowBookmark(L"Below the suggestions");
+  ASSERT_TRUE(below);
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  std::this_thread::sleep_for(1s);
+  Click(Center(*below));
+  ASSERT_TRUE(PagesBecome({"Typed"}));
+  // The bookmark works again once the suggestions are gone.
+  TypeAddress(L"data:");
+  std::this_thread::sleep_for(1s);
+  Press(VK_ESCAPE);
+  std::this_thread::sleep_for(500ms);
+  Click(Center(*below));
+  EXPECT_TRUE(PagesBecome({"Below", "Typed"}));
+}
+
 // Regression: #299
 TEST_F(BookmarksTest, NewTabPageOpensInItsTabInFullscreen) {
   StartWithUrls(L"[tabs]\r\nopen_bookmark_new_tab=1\r\nnew_tab_disable=1\r\n",
