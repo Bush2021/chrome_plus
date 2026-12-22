@@ -1,0 +1,44 @@
+name: Chrome Dev
+
+# Chrome Dev has Chrome's UI changes weeks before Stable does.
+on:
+  schedule:
+    - cron: "0 3 * * 1"
+  push:
+    paths:
+      - ".github/workflows/chrome_dev.yml"
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-2025
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          submodules: 'true'
+
+      - name: Install Latest LLVM
+        uses: ./.github/actions/install-llvm
+
+      - name: Install Chrome Dev
+        uses: ./.github/actions/install-chrome
+        with:
+          msi: dev/googlechromedevstandaloneenterprise64.msi
+
+      - name: Test Chrome++
+        env:
+          CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome Dev\Application
+          CHROME_PLUS_INTERACTIVE: '1'
+          CHROME_PLUS_TEST_ARTIFACTS: ${{ runner.temp }}\test-artifacts
+        run: .\build.cmd x64 release test
+
+      - name: Upload Test Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-artifacts
+          path: ${{ runner.temp }}\test-artifacts
+          if-no-files-found: ignore
