@@ -1,0 +1,41 @@
+name: Commits
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  fix_tests:
+    name: fix_tests
+    runs-on: ubuntu-slim
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Check that each fix has a test
+        env:
+          BEFORE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # A new branch has no old head, and a force push's old head may be gone:
+          # then check what the push adds to the default branch.
+          if git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            base=$(git merge-base "$BEFORE" "$HEAD")
+          else
+            base=$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD")
+          fi
+          status=0
+          for commit in $(git rev-list --no-merges "$base..$HEAD"); do
+            # Commits from before this check don't follow its rule.
+            git cat-file -e "$commit:.github/workflows/commits.yml" 2>/dev/null || continue
+            [[ $(git log -1 --format=%s "$commit") =~ ^fix(\(.*\))?!?: ]] || continue
+            [ -n "$(git diff-tree --no-commit-id --name-only -r "$commit" -- tests)" ] && continue
+            [ -n "$(git log -1 --format='%(trailers:key=Test,valueonly)' "$commit")" ] && continue
+            echo "::error::$(git log -1 --format='%h %s' "$commit"): add a test under tests/, or say why there is none in a 'Test:' trailer"
+            status=1
+          done
+          exit $status

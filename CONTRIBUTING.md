@@ -23,7 +23,7 @@ Reports and pull requests that are mostly unchecked AI output are closed without
 - Follow the Google C++ Style Guide and `.clang-format`. Use the C++23 standard library where the data is already in a standard type and it costs no size or speed. Raw Win32 buffers use `memcpy` and other C calls directly.
 - Keep `version.dll` small. A new dependency or a heavy library feature needs a reason.
 - Comments explain why. For Chromium or Windows behavior that isn't obvious, cite the Chromium source file or the Microsoft Learn page.
-- Every fixed bug is a test case. A fix comes with a test that fails without it, marked `// Regression: #<issue>`. Put a test in the first of these that can hold it:
+- Every fixed bug is a test case. A fix comes with a test that fails without it, marked `// Regression: #<issue>`. A `fix:` commit that leaves `tests/` alone says why in a `Test:` trailer, such as `Test: needs IDM`; CI checks this. Put a test in the first of these that can hold it:
   - `tests/*_test.cc`: logic that decides from its inputs alone, such as command-line handling, in a function the test can call.
   - `tests/browser/`: what Chrome does without a mouse or keyboard, seen through its processes, files, windows and DevTools.
   - `tests/interactive/`: clicks, scrolling and typing, and anything else that would disturb a person at the computer, such as Chrome policies.
