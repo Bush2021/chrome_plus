@@ -229,16 +229,6 @@ class ScopedBstr {
   BSTR bstr_ = nullptr;
 };
 
-ComPtr<IUIAutomationElement> GetFocusedElement(const UiaSession& session) {
-  ComPtr<IUIAutomationElement> focused;
-  if (FAILED(session.automation->GetFocusedElement(
-          focused.ReleaseAndGetAddressOf())) ||
-      !focused) {
-    return nullptr;
-  }
-  return focused;
-}
-
 ComPtr<IUIAutomationElement> GetElementFromWindow(const UiaSession& session,
                                                   HWND hwnd) {
   if (!hwnd) {
@@ -1298,6 +1288,17 @@ FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
                               session.class_conditions.menu_item_view, pt);
 }
 
+// The address bar, found without a look at the page.
+ComPtr<IUIAutomationElement> FindOmnibox(const UiaSession& session,
+                                         HWND window) {
+  IUIAutomationTreeWalker* walker = session.control_view_walker.Get();
+  const auto top_container = FindShallowDescendantByClasses(
+      walker, GetElementFromWindow(session, window), {L"TopContainerView"},
+      /*max_visited=*/256);
+  return FindShallowDescendantByClasses(
+      walker, top_container, {L"OmniboxViewViews"}, /*max_visited=*/256);
+}
+
 }  // namespace
 
 // Resolve tabs through the root window's UIA tree instead of via
@@ -1460,32 +1461,20 @@ bool IsOnBookmark(POINT pt) {
   return FindBookmarkCoveringPoint(*session, root, pt) != nullptr;
 }
 
+// Asks the address bar whether it has the focus. The focused element itself can
+// be in the page, and reading one there makes Chrome keep every page's
+// accessibility tree from then on (issue #270). Chrome's focused window can't
+// tell the two apart: it is the browser window either way.
 bool IsOmniboxFocused() {
-  // When focus sits in web content the focused HWND is the renderer's
-  // `Chrome_RenderWidgetHostHWND` child, and resolving UIA focus there reads
-  // renderer nodes -- enough for Chromium to enable web-contents accessibility.
-  // The omnibox is a views control on the top-level window, so a Win32 class
-  // check screens the typing-in-page case out before any UIA call.
-  const HWND focus = GetFocus();
-  std::array<wchar_t, 64> focus_class{};
-  if (!focus ||
-      !GetClassNameW(focus, focus_class.data(),
-                     static_cast<int>(focus_class.size())) ||
-      std::wstring_view(focus_class.data()) == L"Chrome_RenderWidgetHostHWND") {
-    return false;
-  }
-
   const UiaSession* session = GetUiaSession();
-  if (!session) {
+  const HWND focus = GetFocus();
+  if (!session || !focus) {
     return false;
   }
-
-  const auto focused = GetFocusedElement(*session);
-  if (!focused) {
-    return false;
-  }
-
-  return HasClassName(focused, {L"OmniboxViewViews", L"OmniboxResultView"});
+  const auto omnibox = FindOmnibox(*session, GetAncestor(focus, GA_ROOT));
+  BOOL focused = FALSE;
+  return omnibox && SUCCEEDED(omnibox->get_CurrentHasKeyboardFocus(&focused)) &&
+         focused;
 }
 
 bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
@@ -1565,17 +1554,4 @@ std::wstring DescribeElementAt(POINT pt) {
     return L"no element";
   }
   return DescribeAncestors(*session, element);
-}
-
-std::wstring DescribeFocus() {
-  const HWND focus = GetFocus();
-  if (!focus || !IsChromeWindow(focus)) {
-    return DescribeWindowAt(focus);
-  }
-  const UiaSession* session = GetUiaSession();
-  if (!session) {
-    return L"no UI Automation";
-  }
-  const auto focused = GetFocusedElement(*session);
-  return focused ? DescribeAncestors(*session, focused) : L"no element";
 }

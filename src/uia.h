@@ -26,11 +26,9 @@ bool SelectTab(const TabHitResult& hit_result);
 [[nodiscard]] bool IsOnNewTab(HWND hwnd,
                               const std::vector<std::wstring>& extra_tab_names);
 
-// For the debug log: the element at `pt` (or with the focus) and its
-// ancestors, by class, or the window there when it isn't Chrome's UI. Empty
-// over web content, which the log leaves out. Call these only when the log is
-// on: each walks the UIA tree.
+// For the debug log: the element at `pt` and its ancestors, by class, or the
+// window there when it isn't Chrome's UI. Empty over web content, which the log
+// leaves out. Call it only when the log is on: it walks the UIA tree.
 [[nodiscard]] std::wstring DescribeElementAt(POINT pt);
-[[nodiscard]] std::wstring DescribeFocus();
 
 #endif  // CHROME_PLUS_SRC_UIA_H_

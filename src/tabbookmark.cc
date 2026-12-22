@@ -666,12 +666,7 @@ bool HandleOpenUrlNewTab(WPARAM wParam) {
   }
 
   if (!IsOmniboxFocused()) {
-    if (IsDebugLogEnabled()) {
-      const std::wstring focus = DescribeFocus();
-      if (!focus.empty()) {
-        DebugLog(L"Enter in {}: not the address bar, passed to Chrome", focus);
-      }
-    }
+    DebugLog(L"Enter: not in the address bar, passed to Chrome");
     return false;
   }
 

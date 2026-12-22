@@ -251,6 +251,7 @@ add_executable(chrome_plus_interactive_tests EXCLUDE_FROM_ALL
   tests/interactive/interactive_test.cc
   tests/interactive/keys_interactivetest.cc
   tests/interactive/open_in_new_tab_interactivetest.cc
+  tests/interactive/page_interactivetest.cc
   tests/interactive/policies_interactivetest.cc
   tests/interactive/tabs_interactivetest.cc
 )
