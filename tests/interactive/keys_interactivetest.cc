@@ -1,0 +1,124 @@
+#include <windows.h>
+
+#include <audiopolicy.h>
+#include <mmdeviceapi.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <chrono>
+#include <optional>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "chrome_ui.h"
+#include "gtest/gtest.h"
+#include "interactive_test.h"
+
+using namespace std::chrono_literals;
+
+namespace {
+
+using KeysTest = InteractiveTest;
+using Microsoft::WRL::ComPtr;
+
+// Whether each of Chrome's sounds is muted in the volume mixer, or nothing when
+// this computer has no sound device.
+std::optional<std::vector<bool>> MutedSounds(const TestChrome& chrome) {
+  ComPtr<IMMDeviceEnumerator> devices;
+  ComPtr<IMMDevice> device;
+  ComPtr<IAudioSessionManager2> manager;
+  ComPtr<IAudioSessionEnumerator> sessions;
+  int count = 0;
+  if (FAILED(::CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+                                CLSCTX_ALL, IID_PPV_ARGS(&devices))) ||
+      FAILED(devices->GetDefaultAudioEndpoint(eRender, eMultimedia, &device)) ||
+      FAILED(device->Activate(__uuidof(IAudioSessionManager2), CLSCTX_ALL,
+                              nullptr, &manager)) ||
+      FAILED(manager->GetSessionEnumerator(&sessions)) ||
+      FAILED(sessions->GetCount(&count))) {
+    return std::nullopt;
+  }
+  const std::vector<ChromeProcess> processes = chrome.Processes();
+  std::vector<bool> muted;
+  for (int i = 0; i < count; ++i) {
+    ComPtr<IAudioSessionControl> session;
+    ComPtr<IAudioSessionControl2> session2;
+    ComPtr<ISimpleAudioVolume> volume;
+    DWORD pid = 0;
+    BOOL mute = FALSE;
+    if (SUCCEEDED(sessions->GetSession(i, &session)) &&
+        SUCCEEDED(session.As(&session2)) && SUCCEEDED(session.As(&volume)) &&
+        SUCCEEDED(session2->GetProcessId(&pid)) &&
+        std::ranges::contains(processes, pid, &ChromeProcess::pid) &&
+        SUCCEEDED(volume->GetMute(&mute))) {
+      muted.push_back(mute);
+    }
+  }
+  return muted;
+}
+
+// Regression: 630eefe fix: stop swapped key mappings from looping
+TEST_F(KeysTest, SwappedKeyMappingsDontLoop) {
+  StartWithUrls(L"[keymapping]\r\nF1=F2\r\nF2=F1\r\n", {KeyLogPage()});
+  Click(PagePoint());
+  Press(VK_F1);
+  EXPECT_TRUE(PagesBecome({"Keys:F2,"}));
+  EXPECT_TRUE(PagesStay({"Keys:F2,"}));
+}
+
+// Regression: #284
+TEST_F(KeysTest, KeyMappingKeepsAHeldModifierForTheNextPress) {
+  StartWithUrls(L"[keymapping]\r\nCtrl+Q=F2\r\n", {KeyLogPage()});
+  Click(PagePoint());
+  KeyDown(VK_CONTROL);
+  Press('Q');
+  Press('Q');
+  KeyUp(VK_CONTROL);
+  EXPECT_TRUE(PagesBecome({"Keys:F2,F2,"}));
+}
+
+TEST_F(KeysTest, BossKeyHidesAndShowsChrome) {
+  Start(L"boss_key=Ctrl+Alt+Shift+F12\r\n", {L"One"});
+  Press({VK_CONTROL, VK_MENU, VK_SHIFT}, VK_F12);
+  EXPECT_TRUE(WaitUntil([&] { return !::IsWindowVisible(window_); }));
+  Press({VK_CONTROL, VK_MENU, VK_SHIFT}, VK_F12);
+  EXPECT_TRUE(WaitUntil([&] { return ::IsWindowVisible(window_); }));
+}
+
+// Regression: #203
+TEST_F(KeysTest, BossKeyMutesChromeOnlyWhileHidden) {
+  StartWithUrls(L"boss_key=F9\r\n", {SoundPage()}, kAllowSound);
+  if (!MutedSounds(*chrome_)) {
+    GTEST_SKIP() << "This computer has no sound device.";
+  }
+  using Muted = std::vector<bool>;
+  ASSERT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{false}; }));
+  Press(VK_F9);
+  EXPECT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{true}; }));
+  Press(VK_F9);
+  EXPECT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{false}; }));
+}
+
+TEST_F(KeysTest, KeyRunsACommand) {
+  Start(L"[keymapping]\r\nF8=command:34014\r\n", {L"One"});
+  Press(VK_F8);
+  EXPECT_TRUE(WaitUntil([&] { return Pages().size() == 2; }));
+}
+
+// Regression: #161
+TEST_F(KeysTest, TranslateKeyStaysFreeForOtherPrograms) {
+  Start(L"translate_key=F7\r\nboss_key=F9\r\n", {L"One"});
+  // The boss key works while another program is in front, so it does take F9.
+  ASSERT_TRUE(WaitUntil([&] {
+    if (::RegisterHotKey(nullptr, 1, 0, VK_F9)) {
+      ::UnregisterHotKey(nullptr, 1);
+      return false;
+    }
+    return true;
+  }));
+  EXPECT_TRUE(::RegisterHotKey(nullptr, 1, 0, VK_F7));
+  ::UnregisterHotKey(nullptr, 1);
+}
+
+}  // namespace

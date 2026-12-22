@@ -246,9 +246,24 @@ target_link_libraries(chrome_plus_browser_tests PRIVATE
   ole32
 )
 
-# They install what a release ships: the version.dll built beside them and
+add_executable(chrome_plus_interactive_tests EXCLUDE_FROM_ALL
+  tests/interactive/chrome_ui.cc
+  tests/interactive/interactive_test.cc
+  tests/interactive/keys_interactivetest.cc
+  tests/interactive/open_in_new_tab_interactivetest.cc
+  tests/interactive/policies_interactivetest.cc
+  tests/interactive/tabs_interactivetest.cc
+)
+target_link_libraries(chrome_plus_interactive_tests PRIVATE
+  chrome_plus_test_support
+  dwmapi
+  ole32
+  oleaut32
+)
+
+# Both install what a release ships: the version.dll built beside them and
 # chrome++.ini.
-foreach(tests chrome_plus_browser_tests)
+foreach(tests chrome_plus_browser_tests chrome_plus_interactive_tests)
   add_dependencies(${tests} chrome_plus)
   add_custom_command(TARGET ${tests} POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different

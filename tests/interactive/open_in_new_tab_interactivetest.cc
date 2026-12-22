@@ -1,0 +1,267 @@
+#include <windows.h>
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
+
+#include "chrome_ui.h"
+#include "gtest/gtest.h"
+#include "interactive_test.h"
+
+using namespace std::chrono_literals;
+
+namespace {
+
+using AddressBarTest = InteractiveTest;
+
+class BookmarksTest : public InteractiveTest {
+ protected:
+  void SetUp() override {
+    InteractiveTest::SetUp();
+    if (IsSkipped() || HasFatalFailure()) {
+      return;
+    }
+    const std::filesystem::path profile = chrome_->data() / L"Default";
+    std::filesystem::create_directories(profile);
+    std::ofstream(profile / L"Bookmarks") << R"json({"roots":{
+      "bookmark_bar":{"id":"1","name":"","type":"folder","children":[
+        {"id":"4","name":"Mark","type":"url",
+         "url":"data:text/html,<title>Marked</title>Marked"},
+        {"id":"5","name":"Spot","type":"url",
+         "url":"data:text/html,<title>Spotted</title>Spotted"},
+        {"id":"6","name":"Script","type":"url",
+         "url":"javascript:void(document.title='Scripted')"},
+        {"id":"7","name":"Folder","type":"folder","children":[
+          {"id":"8","name":"Inside","type":"url",
+           "url":"data:text/html,<title>In</title>In"},
+          {"id":"9","name":"Beside","type":"url",
+           "url":"data:text/html,<title>By</title>By"}]},
+        {"id":"10","name":"Below the suggestions","type":"url",
+         "url":"data:text/html,<title>Below</title>Below"}]},
+      "other":{"id":"2","name":"","type":"folder","children":[]},
+      "synced":{"id":"3","name":"","type":"folder","children":[]}},
+      "version":1})json";
+  }
+
+  // Shows the bookmark bar and returns where `name` is on it.
+  std::optional<RECT> ShowBookmark(std::wstring_view name = L"Mark") const {
+    Press({VK_CONTROL, VK_SHIFT}, 'B');
+    return WaitFor(UIA_ButtonControlTypeId, name);
+  }
+
+  static constexpr wchar_t kNewTab[] = L"[tabs]\r\nopen_bookmark_new_tab=1\r\n";
+};
+
+TEST_F(AddressBarTest, OpensInANewTab) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "Typed"}));
+  EXPECT_TRUE(SelectedBecomes(L"Typed"));
+}
+
+TEST_F(AddressBarTest, OpensInABackgroundTab) {
+  Start(L"[tabs]\r\nopen_url_new_tab=2\r\n", {L"One"});
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "Typed"}));
+  EXPECT_TRUE(Selected().starts_with(L"One"));
+}
+
+// Regression: #20
+TEST_F(AddressBarTest, NewTabPageOpensInItsTab) {
+  StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"chrome://newtab/"});
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Typed"}));
+}
+
+TEST_F(AddressBarTest, OpensInANewTabWithTheFindBarOpen) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  ASSERT_TRUE(OpenFindBar(L"One"));
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "Typed"}));
+}
+
+TEST_F(AddressBarTest, OpensInANewTabWithVerticalTabs) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "Typed"}));
+}
+
+// Regression: #236
+TEST_F(AddressBarTest, OpensAnArrowSelectedSuggestionInANewTab) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  TypeAddress(L"chrome://");
+  std::this_thread::sleep_for(1s);
+  Press(VK_DOWN);
+  Press(VK_RETURN);
+  EXPECT_TRUE(WaitUntil([&] {
+    const Titles pages = Pages();
+    return pages.size() == 2 && std::ranges::contains(pages, "One");
+  }));
+}
+
+TEST_F(BookmarksTest, OpensInANewTab) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> mark = ShowBookmark();
+  ASSERT_TRUE(mark);
+  Click(Center(*mark));
+  EXPECT_TRUE(PagesBecome({"Marked", "One"}));
+  EXPECT_TRUE(SelectedBecomes(L"Marked"));
+  // Regression: #73
+  EXPECT_FALSE(::GetAsyncKeyState(VK_SHIFT) & 0x8000);
+}
+
+TEST_F(BookmarksTest, OpensInABackgroundTab) {
+  Start(L"[tabs]\r\nopen_bookmark_new_tab=2\r\n", {L"One"});
+  const std::optional<RECT> mark = ShowBookmark();
+  ASSERT_TRUE(mark);
+  Click(Center(*mark));
+  EXPECT_TRUE(PagesBecome({"Marked", "One"}));
+  EXPECT_TRUE(Selected().starts_with(L"One"));
+}
+
+TEST_F(BookmarksTest, BookmarkletRunsInItsTab) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> script = ShowBookmark(L"Script");
+  ASSERT_TRUE(script);
+  Click(Center(*script));
+  EXPECT_TRUE(PagesBecome({"Scripted"}));
+}
+
+// Regression: 6a1b366 fix: anchor bookmark new-tab click to the validated point
+TEST_F(BookmarksTest, OpensTheMenuItemTheClickBeganOn) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> folder = ShowBookmark(L"Folder");
+  ASSERT_TRUE(folder);
+  Click(Center(*folder));
+  const std::optional<RECT> inside =
+      WaitFor(UIA_MenuItemControlTypeId, L"Inside");
+  const std::optional<RECT> beside =
+      WaitFor(UIA_MenuItemControlTypeId, L"Beside");
+  ASSERT_TRUE(inside && beside);
+  ClickMovingTo(Center(*inside), Center(*beside));
+  EXPECT_TRUE(PagesBecome({"In", "One"}));
+}
+
+// Regression: #226
+TEST_F(BookmarksTest, OpensInANewTabAfterASlip) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> mark = ShowBookmark();
+  ASSERT_TRUE(mark);
+  const POINT point = Center(*mark);
+  // Short of Chrome's drag threshold of 8 DIPs, but more than 8 pixels when
+  // the display is scaled.
+  const int slip =
+      ::MulDiv(7, ::GetDpiForWindow(window_), USER_DEFAULT_SCREEN_DPI);
+  ButtonDown(point);
+  ButtonUp({point.x + slip, point.y});
+  EXPECT_TRUE(PagesBecome({"Marked", "One"}));
+}
+
+// Regression: #152
+TEST_F(BookmarksTest, DraggingDoesNotOpenIt) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> mark = ShowBookmark();
+  const std::optional<RECT> spot =
+      ui_.Find(window_, UIA_ButtonControlTypeId, L"Spot");
+  ASSERT_TRUE(mark && spot);
+  const POINT from = Center(*mark);
+  const POINT to = Center(*spot);
+  ButtonDown(from);
+  for (int step = 1; step <= 10; ++step) {
+    MoveTo({from.x + (to.x - from.x) * step / 10, from.y});
+  }
+  ButtonUp(to);
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// Regression: 98f6f2a fix: fix `open_bookmark_new_tab` when find-in-page bar is
+// on
+TEST_F(BookmarksTest, OpensInANewTabWithTheFindBarOpen) {
+  Start(kNewTab, {L"One"});
+  const std::optional<RECT> mark = ShowBookmark();
+  ASSERT_TRUE(mark);
+  ASSERT_TRUE(OpenFindBar(L"One"));
+  Click(Center(*mark));
+  EXPECT_TRUE(PagesBecome({"Marked", "One"}));
+}
+
+// Regression: #238
+// Chrome 162 passes this without the fix too, so it only guards against the
+// bug coming back.
+TEST_F(BookmarksTest, OpensInANewTabInASecondWindow) {
+  Start(L"[tabs]\r\nopen_bookmark_new_tab=1\r\nnew_tab_disable=0\r\n",
+        {L"One"});
+  ASSERT_TRUE(ShowBookmark());
+  Press({VK_CONTROL}, 'N');
+  HWND second = nullptr;
+  ASSERT_TRUE(WaitUntil([&] {
+    second = ::GetForegroundWindow();
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(second, &pid);
+    return pid == pid_ && second != window_ && ui_.Tabs(second).size() == 1;
+  }));
+  std::optional<RECT> mark;
+  ASSERT_TRUE(WaitUntil([&] {
+    mark = ui_.Find(second, UIA_ButtonControlTypeId, L"Mark");
+    return mark.has_value();
+  }));
+  Click(Center(*mark));
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(second).size() == 2; }));
+  EXPECT_TRUE(
+      WaitUntil([&] { return std::ranges::contains(Pages(), "Marked"); }));
+}
+
+// Regression: #299
+TEST_F(BookmarksTest, NewTabPageOpensInItsTabInFullscreen) {
+  StartWithUrls(L"[tabs]\r\nopen_bookmark_new_tab=1\r\nnew_tab_disable=1\r\n",
+                {L"chrome://newtab/"});
+  ASSERT_TRUE(ShowBookmark());
+  Press(VK_F11);
+  ASSERT_TRUE(WaitUntil([&] {
+    RECT window;
+    MONITORINFO monitor{.cbSize = sizeof(monitor)};
+    ::GetWindowRect(window_, &window);
+    ::GetMonitorInfoW(::MonitorFromWindow(window_, MONITOR_DEFAULTTONEAREST),
+                      &monitor);
+    return ::EqualRect(&window, &monitor.rcMonitor);
+  }));
+  // The New Tab page keeps its bookmark bar in fullscreen.
+  std::optional<RECT> mark;
+  ASSERT_TRUE(WaitUntil([&] {
+    mark = ui_.Find(window_, UIA_ButtonControlTypeId, L"Mark");
+    return mark && mark->top >= 0;
+  }));
+  std::this_thread::sleep_for(1s);
+  mark = ui_.Find(window_, UIA_ButtonControlTypeId, L"Mark");
+  ASSERT_TRUE(mark);
+  Click(Center(*mark));
+  EXPECT_TRUE(PagesBecome({"Marked"}));
+}
+
+// Regression: #51
+// Regression: 7a407ef fix: support identifying about:blank as a new tab
+TEST_F(BookmarksTest, NamedPagesOpenInTheirTab) {
+  Start(
+      L"[tabs]\r\nopen_bookmark_new_tab=1\r\nnew_tab_disable_name=\"Other\","
+      L"\"Home\"\r\n",
+      {L"Home"});
+  const std::optional<RECT> mark = ShowBookmark();
+  ASSERT_TRUE(mark);
+  Click(Center(*mark));
+  EXPECT_TRUE(PagesBecome({"Marked"}));
+}
+
+}  // namespace
