@@ -219,3 +219,39 @@ target_link_libraries(chrome_plus_tests PRIVATE
   gtest_main
   shell32
 )
+
+# What the tests that start Chrome share.
+add_library(chrome_plus_test_support STATIC EXCLUDE_FROM_ALL
+  src/command_line.cc
+  tests/support/chrome_test.cc
+  tests/support/devtools.cc
+  tests/support/test_chrome.cc
+)
+target_include_directories(chrome_plus_test_support PUBLIC src tests/support)
+target_link_libraries(chrome_plus_test_support PUBLIC
+  gtest_main
+  shell32
+  winhttp
+)
+
+add_executable(chrome_plus_browser_tests EXCLUDE_FROM_ALL
+  tests/browser/about_page_browsertest.cc
+  tests/browser/launcher_browsertest.cc
+  tests/browser/portable_browsertest.cc
+  tests/browser/update_browsertest.cc
+)
+target_link_libraries(chrome_plus_browser_tests PRIVATE
+  chrome_plus_test_support
+  crypt32
+  ole32
+)
+
+# They install what a release ships: the version.dll built beside them and
+# chrome++.ini.
+foreach(tests chrome_plus_browser_tests)
+  add_dependencies(${tests} chrome_plus)
+  add_custom_command(TARGET ${tests} POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+      "${CMAKE_SOURCE_DIR}/src/chrome++.ini" "$<TARGET_FILE_DIR:${tests}>"
+  )
+endforeach()

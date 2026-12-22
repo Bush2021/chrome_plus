@@ -25,7 +25,8 @@ Reports and pull requests that are mostly unchecked AI output are closed without
 - Comments explain why. For Chromium or Windows behavior that isn't obvious, cite the Chromium source file or the Microsoft Learn page.
 - Every fixed bug is a test case. A fix comes with a test that fails without it, marked `// Regression: #<issue>`. Put a test in the first of these that can hold it:
   - `tests/*_test.cc`: logic that decides from its inputs alone, such as command-line handling, in a function the test can call.
-- `.\build test` builds the tests and runs them.
+  - `tests/browser/`: what Chrome does without a mouse or keyboard, seen through its processes, files, windows and DevTools.
+- `.\build test` builds the tests and runs them. The browser tests start Chrome with the built `version.dll` and need `CHROME_PLUS_TEST_CHROME` set to the folder of a `chrome.exe` of the same architecture. Each test installs its own linked copy in a `chrome_plus_tests` folder beside that folder.
 - For what the tests don't cover, put the built `version.dll` next to `chrome.exe` of a test copy of Chrome and try the change. `debug_log=1` and `DebugLog` calls at decision points show what the code decided.
 - Commit subjects follow Conventional Commits (`fix:`, `feat:`, `perf:`, `refactor:`, `docs:`, `build:`, `ci:`): imperative, no trailing period. Release notes are grouped by these prefixes.
 - One change per pull request. Don't change the version.

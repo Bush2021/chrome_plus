@@ -158,10 +158,13 @@ echo Build output: %output_dir%
 exit /b 0
 
 :run_tests
-cmake --build "%build_dir%" --config %configuration% --target chrome_plus_tests --parallel
+cmake --build "%build_dir%" --config %configuration% --target chrome_plus_tests chrome_plus_browser_tests --parallel
 if errorlevel 1 exit /b %errorlevel%
-"%artifact_dir%\chrome_plus_tests.exe"
-exit /b %errorlevel%
+set "failed=0"
+for %%T in (chrome_plus_tests chrome_plus_browser_tests) do (
+  "%artifact_dir%\%%T.exe" || set "failed=1"
+)
+exit /b %failed%
 
 :prepare_cmake
 set "cmake_dir=%vs_dir%\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin"
