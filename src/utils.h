@@ -13,9 +13,6 @@
 #include <string_view>
 #include <vector>
 
-// Global variable declaration
-extern HMODULE hInstance;
-
 // Constants
 consteval uint32_t GetMagicCode() {
   return 0x1603ABD9;

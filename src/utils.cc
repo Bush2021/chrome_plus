@@ -24,9 +24,6 @@
 #include "command_line.h"
 #include "config.h"
 
-// Global variable definitions
-HMODULE hInstance = nullptr;
-
 std::wstring GetExePath() {
   // With long paths enabled the path can pass MAX_PATH, up to the 32767
   // characters of the `\\?\` form.

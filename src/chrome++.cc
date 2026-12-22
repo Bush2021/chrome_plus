@@ -174,7 +174,6 @@ __declspec(dllexport) void portable() {}
 BOOL WINAPI DllMain(HINSTANCE hModule, DWORD dwReason, LPVOID pv) {
   if (dwReason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(hModule);
-    hInstance = hModule;
 
     // Maintain the original function of system DLLs.
     LoadSysDll(hModule);

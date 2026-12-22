@@ -84,13 +84,17 @@ bool IsKeyPressed(int vk) {
 }
 
 void InstallInputHooks() {
-  keyboard_hook = SetWindowsHookEx(WH_KEYBOARD, KeyboardProc, hInstance,
+  // A hook on a thread of this process takes no module. Given one, Windows
+  // refuses the hooks with ERROR_MOD_NOT_FOUND once some thirty copies of this
+  // DLL have run since the person signed in.
+  // https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowshookexw
+  keyboard_hook = SetWindowsHookEx(WH_KEYBOARD, KeyboardProc, /*hmod=*/nullptr,
                                    GetCurrentThreadId());
   if (!keyboard_hook) {
     DebugLog(L"Keyboard hook failed: error {}", ::GetLastError());
   }
-  mouse_hook =
-      SetWindowsHookEx(WH_MOUSE, MouseProc, hInstance, GetCurrentThreadId());
+  mouse_hook = SetWindowsHookEx(WH_MOUSE, MouseProc, /*hmod=*/nullptr,
+                                GetCurrentThreadId());
   if (!mouse_hook) {
     DebugLog(L"Mouse hook failed: error {}", ::GetLastError());
   }
