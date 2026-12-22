@@ -40,6 +40,7 @@ on:
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
         include:
           - name: build_x86
@@ -51,6 +52,7 @@ jobs:
 
     name: ${{ matrix.name }}
     runs-on: windows-2025
+    timeout-minutes: 45
     # A branch of this repository builds on push already.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
 
@@ -84,20 +86,7 @@ jobs:
           echo "Using BUILD_MODE=$BUILD_MODE"
 
       - name: Install Latest LLVM
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          # LLVM attaches Windows packages after publishing a release, so use
-          # the newest release that already has one.
-          PACKAGE_SUFFIX="-x86_64-pc-windows-msvc.tar.zst"
-          LLVM_TAG=$(gh api repos/llvm/llvm-project/releases --jq "[.[] | select(.prerelease | not) | select(any(.assets[].name; endswith(\"$PACKAGE_SUFFIX\")))][0].tag_name")
-          echo "Using LLVM_TAG=$LLVM_TAG"
-          LLVM_DIR="$(cygpath -u "$RUNNER_TEMP")/llvm"
-          gh release download "$LLVM_TAG" --repo llvm/llvm-project --pattern "clang+llvm-*$PACKAGE_SUFFIX" --output "$LLVM_DIR.tar.zst"
-          mkdir "$LLVM_DIR"
-          zstd -dc --long=30 "$LLVM_DIR.tar.zst" | tar -xf - -C "$LLVM_DIR" --strip-components=1
-          cygpath -w "$LLVM_DIR/bin" >> "$GITHUB_PATH"
+        uses: ./.github/actions/install-llvm
 
       - name: Build Chrome++
         env:
@@ -110,8 +99,94 @@ jobs:
           name: version-${{ matrix.arch }}${{ env.BUILD_MODE == 'debug' && '-debug' || '' }}-${{ env.VERSION }}
           path: out/${{ matrix.arch }}/${{ env.BUILD_MODE }}/*
 
-  create_pr:
+      - name: Build Tests
+        env:
+          BUILD_ARCH: ${{ matrix.arch }}
+        run: .\build.cmd $env:BUILD_ARCH $env:BUILD_MODE test norun "version=$env:VERSION"
+
+      - name: Upload Tests
+        uses: actions/upload-artifact@v7
+        env:
+          TESTS: build/ninja-${{ matrix.arch }}/${{ env.BUILD_MODE == 'debug' && 'Debug' || 'MinSizeRel' }}
+        with:
+          name: tests-${{ matrix.arch }}
+          path: |
+            ${{ env.TESTS }}/*_tests.exe
+            ${{ env.TESTS }}/version.dll
+            ${{ env.TESTS }}/chrome++.ini
+          if-no-files-found: error
+
+  test:
     needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: test_x86
+            arch: x86
+            runner: windows-2025
+          - name: test_x64
+            arch: x64
+            runner: windows-2025
+          - name: test_arm64
+            arch: arm64
+            runner: windows-11-arm
+
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+
+      - name: Download Tests
+        uses: actions/download-artifact@v8
+        with:
+          name: tests-${{ matrix.arch }}
+          path: ${{ runner.temp }}\tests
+
+      - name: Clear the Desktop
+        # On this runner, the privacy settings of the first sign-in cover
+        # Chrome, and so does the WSL installer, which Windows starts again every
+        # 90 seconds.
+        if: matrix.arch == 'arm64'
+        run: |
+          $wsl = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\wsl.exe'
+          New-Item $wsl -Force | New-ItemProperty -Name Debugger -Value systray.exe | Out-Null
+          Get-Process WWAHost, wsl -ErrorAction SilentlyContinue | Stop-Process -Force
+
+      - name: Install 32-bit Chrome
+        if: matrix.arch == 'x86'
+        uses: ./.github/actions/install-chrome
+        with:
+          msi: googlechromestandaloneenterprise.msi
+
+      - name: Test Chrome++
+        env:
+          TESTS: ${{ runner.temp }}\tests
+          CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome\Application
+          # Nobody else uses the runner's desktop.
+          CHROME_PLUS_INTERACTIVE: '1'
+          CHROME_PLUS_TEST_ARTIFACTS: ${{ runner.temp }}\test-artifacts
+        run: |
+          $failed = 0
+          foreach ($tests in Get-ChildItem $env:TESTS -Filter *_tests.exe) {
+            & $tests.FullName
+            if ($LASTEXITCODE) { $failed = 1 }
+          }
+          exit $failed
+
+      - name: Upload Test Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-artifacts-${{ matrix.arch }}
+          path: ${{ runner.temp }}\test-artifacts
+          if-no-files-found: ignore
+
+  create_pr:
+    needs: [build, test]
     runs-on: ubuntu-slim
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.version != ''
 

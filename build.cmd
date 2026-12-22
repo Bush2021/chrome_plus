@@ -7,6 +7,7 @@ set "configuration=MinSizeRel"
 set "mode=release"
 set "build_version="
 set "run_tests="
+set "no_run="
 
 :parse
 if "%~1"=="" goto parsed
@@ -21,6 +22,7 @@ if /i "%~1"=="arm64" goto use_arm64
 if /i "%~1"=="debug" goto use_debug
 if /i "%~1"=="release" goto use_release
 if /i "%~1"=="test" goto use_test
+if /i "%~1"=="norun" goto use_norun
 if /i "%~1"=="help" goto help
 if /i "%~1"=="--help" goto help
 if /i "%~1"=="-h" goto help
@@ -67,6 +69,11 @@ goto parse
 
 :use_test
 set "run_tests=1"
+shift
+goto parse
+
+:use_norun
+set "no_run=1"
 shift
 goto parse
 
@@ -160,6 +167,7 @@ exit /b 0
 :run_tests
 cmake --build "%build_dir%" --config %configuration% --target chrome_plus_tests chrome_plus_browser_tests chrome_plus_interactive_tests --parallel
 if errorlevel 1 exit /b %errorlevel%
+if defined no_run exit /b 0
 set "failed=0"
 for %%T in (chrome_plus_tests chrome_plus_browser_tests chrome_plus_interactive_tests) do (
   "%artifact_dir%\%%T.exe" || set "failed=1"
@@ -241,7 +249,7 @@ if "%architecture%"=="arm64" set "vs_arch=ARM64"
 exit /b 0
 
 :help
-echo Usage: build [ninja^|vs] [x86^|x64^|arm64] [debug^|release] [test] [version=VALUE]
+echo Usage: build [ninja^|vs] [x86^|x64^|arm64] [debug^|release] [test [norun]] [version=VALUE]
 echo.
 echo Defaults: ninja x64 release
 echo.
@@ -256,5 +264,5 @@ echo   build version=1.19.0
 exit /b 0
 
 :help_error
-echo Usage: build [ninja^|vs] [x86^|x64^|arm64] [debug^|release] [test] [version=VALUE]
+echo Usage: build [ninja^|vs] [x86^|x64^|arm64] [debug^|release] [test [norun]] [version=VALUE]
 exit /b 1

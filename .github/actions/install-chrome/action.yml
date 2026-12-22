@@ -1,0 +1,19 @@
+name: Install Chrome
+description: Installs a Google Chrome, in place of the same channel's if there is one
+
+inputs:
+  msi:
+    description: Path of the installer below https://dl.google.com/chrome/install/
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        MSI: ${{ inputs.msi }}
+      run: |
+        $file = Join-Path $env:RUNNER_TEMP chrome.msi
+        Invoke-WebRequest "https://dl.google.com/chrome/install/$env:MSI" -OutFile $file
+        $install = Start-Process msiexec -ArgumentList "/i `"$file`" /qn /norestart" -Wait -PassThru
+        exit $install.ExitCode
