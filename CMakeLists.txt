@@ -130,6 +130,7 @@ add_library(chrome_plus SHARED
   src/diagnostics.cc
   src/green.cc
   src/hijack.cc
+  src/hooks.cc
   src/hotkey.cc
   src/hovertab.cc
   src/inputhook.cc

@@ -15,8 +15,7 @@
 #include <string>
 #include <string_view>
 
-#include "detours.h"
-
+#include "hooks.h"
 #include "utils.h"
 
 // Chrome derives its AppUserModelIDs in chrome/browser/shell_integration_win.cc
@@ -379,14 +378,9 @@ HRESULT WINAPI MySHGetPropertyStoreForWindow(HWND hwnd,
 }  // namespace
 
 void SetAppId() {
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-  DetourAttach(&RawSetCurrentProcessExplicitAppUserModelID,
-               MySetCurrentProcessExplicitAppUserModelID);
-  DetourAttach(&RawSHGetPropertyStoreForWindow, MySHGetPropertyStoreForWindow);
-  DetourAttach(&RawCoCreateInstance, MyCoCreateInstance);
-  auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"AppUserModelID hooks failed: {}", status);
-  }
+  InstallHooks(L"AppUserModelID",
+               {{RawSetCurrentProcessExplicitAppUserModelID,
+                 MySetCurrentProcessExplicitAppUserModelID},
+                {RawSHGetPropertyStoreForWindow, MySHGetPropertyStoreForWindow},
+                {RawCoCreateInstance, MyCoCreateInstance}});
 }

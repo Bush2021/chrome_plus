@@ -7,8 +7,6 @@
 #include <string>
 #include <thread>
 
-#include "detours.h"
-
 #include "aboutpage.h"
 #include "appid.h"
 #include "command_line.h"
@@ -16,6 +14,7 @@
 #include "diagnostics.h"
 #include "green.h"
 #include "hijack.h"
+#include "hooks.h"
 #include "hotkey.h"
 #include "inputhook.h"
 #include "keymapping.h"
@@ -114,16 +113,6 @@ DECLSPEC_NORETURN void WINAPI MyExitProcess(UINT exit_code) {
   RawExitProcess(exit_code);
 }
 
-void InstallExitHook() {
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-  DetourAttach(&RawExitProcess, MyExitProcess);
-  auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"InstallExitHook failed: {}", status);
-  }
-}
-
 void ChromePlusCommand(LPWSTR param) {
   LogProcessStart();
   if (config.IsManagedUpdates() &&
@@ -134,7 +123,7 @@ void ChromePlusCommand(LPWSTR param) {
     Portable(param);
   } else {
     ChromePlus();
-    InstallExitHook();
+    InstallHooks(L"Exit", {{RawExitProcess, MyExitProcess}});
     RunStartupCommands();
     LogBrowserDetailsOnceOwned();
   }
@@ -160,13 +149,7 @@ void InstallLoader() {
                        sizeof(MODULEINFO));
   ExeMain = reinterpret_cast<Startup>(mi.EntryPoint);
 
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-  DetourAttach(&ExeMain, Loader);
-  auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"InstallLoader failed: {}", status);
-  }
+  InstallHooks(L"Startup", {{ExeMain, Loader}});
 }
 
 __declspec(dllexport) void portable() {}

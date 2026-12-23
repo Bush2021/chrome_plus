@@ -4,9 +4,8 @@
 
 #include <processthreadsapi.h>
 
-#include "detours.h"
-
 #include "config.h"
+#include "hooks.h"
 #include "utils.h"
 
 namespace {
@@ -126,23 +125,13 @@ MyCryptUnprotectData(_In_ DATA_BLOB* pDataIn,
 }  // namespace
 
 void MakeGreen() {
-  auto RawGetComputerNameW = GetComputerNameW;
+  static auto RawGetComputerNameW = GetComputerNameW;
 
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-
-  // kernel32.dll
-  DetourAttach(&RawGetComputerNameW, FakeGetComputerName);
-  DetourAttach(&RawGetVolumeInformationW, FakeGetVolumeInformation);
-  DetourAttach(&RawUpdateProcThreadAttribute, MyUpdateProcThreadAttribute);
-
-  // components/os_crypt/os_crypt_win.cc
-  // crypt32.dll
-  DetourAttach(&RawCryptProtectData, MyCryptProtectData);
-  DetourAttach(&RawCryptUnprotectData, MyCryptUnprotectData);
-
-  auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"Portable hooks failed: {}", status);
-  }
+  // The last two are for components/os_crypt/os_crypt_win.cc.
+  InstallHooks(L"Portable",
+               {{RawGetComputerNameW, FakeGetComputerName},
+                {RawGetVolumeInformationW, FakeGetVolumeInformation},
+                {RawUpdateProcThreadAttribute, MyUpdateProcThreadAttribute},
+                {RawCryptProtectData, MyCryptProtectData},
+                {RawCryptUnprotectData, MyCryptUnprotectData}});
 }

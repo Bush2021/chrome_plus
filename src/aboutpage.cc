@@ -10,8 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "detours.h"
-
+#include "hooks.h"
 #include "localepak.h"
 #include "utils.h"
 #include "version.h"
@@ -144,12 +143,6 @@ BOOL WINAPI MyGetFileSizeEx(HANDLE file, PLARGE_INTEGER size) {
 }  // namespace
 
 void PatchAboutPage() {
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-  DetourAttach(&RawCreateFileMappingW, MyCreateFileMappingW);
-  DetourAttach(&RawGetFileSizeEx, MyGetFileSizeEx);
-  const auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"About page hooks failed: {}", status);
-  }
+  InstallHooks(L"About page", {{RawCreateFileMappingW, MyCreateFileMappingW},
+                               {RawGetFileSizeEx, MyGetFileSizeEx}});
 }

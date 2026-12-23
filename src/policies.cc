@@ -4,9 +4,8 @@
 
 #include <shlwapi.h>
 
-#include "detours.h"
-
 #include "config.h"
+#include "hooks.h"
 #include "utils.h"
 
 namespace {
@@ -46,11 +45,5 @@ void IgnorePolicies() {
     return;
   }
 
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-  DetourAttach(&RawRegOpenKeyExW, MyRegOpenKeyExW);
-  auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"Policy hook failed: {}", status);
-  }
+  InstallHooks(L"Policy", {{RawRegOpenKeyExW, MyRegOpenKeyExW}});
 }

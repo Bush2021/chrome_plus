@@ -10,9 +10,8 @@
 #include <string>
 #include <string_view>
 
-#include "detours.h"
-
 #include "config.h"
+#include "hooks.h"
 #include "update.h"
 #include "utils.h"
 
@@ -180,13 +179,7 @@ void UpgradeNotification() {
     return;
   }
 
-  DetourTransactionBegin();
-  DetourUpdateThread(GetCurrentThread());
-  DetourAttach(&RawRegOpenKeyExW, MyRegOpenKeyExW);
-  DetourAttach(&RawRegQueryValueExW, MyRegQueryValueExW);
-  DetourAttach(&RawRegCloseKey, MyRegCloseKey);
-  auto status = DetourTransactionCommit();
-  if (status != NO_ERROR) {
-    DebugLog(L"Upgrade hooks failed: {}", status);
-  }
+  InstallHooks(L"Upgrade", {{RawRegOpenKeyExW, MyRegOpenKeyExW},
+                            {RawRegQueryValueExW, MyRegQueryValueExW},
+                            {RawRegCloseKey, MyRegCloseKey}});
 }
