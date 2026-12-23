@@ -3,99 +3,52 @@
 
 #include <optional>
 #include <string>
-#include <utility>
 #include <vector>
 
-class Config {
- public:
-  static Config& Instance();
+#include "utils.h"
 
-  // general
-  const std::wstring& GetCommandLine() const { return command_line_; }
-  const std::wstring& GetLaunchOnStartup() const { return launch_on_startup_; }
-  const std::wstring& GetLaunchOnExit() const { return launch_on_exit_; }
-  const std::optional<std::wstring>& GetUserDataDir() const {
-    return user_data_dir_;
-  }
-  const std::optional<std::wstring>& GetDiskCacheDir() const {
-    return disk_cache_dir_;
-  }
-  const std::wstring& GetBossKey() const { return boss_key_; }
-  const std::wstring& GetTranslateKey() const { return translate_key_; }
-  bool IsWin32K() const { return win32k_; }
-  bool IsIgnorePolicies() const { return ignore_policies_; }
-  bool IsSuppressFalseUpgradeNotification() const {
-    return suppress_false_upgrade_notification_;
-  }
-  bool IsManagedUpdates() const { return managed_updates_; }
-  bool IsDebugLog() const { return debug_log_; }
+// What chrome++.ini sets, by the names it uses there.
+struct Config {
+  std::wstring command_line = ReadCommandLine();
+  std::wstring launch_on_startup =
+      GetIniString(L"general", L"launch_on_startup");
+  std::wstring launch_on_exit = GetIniString(L"general", L"launch_on_exit");
+  // Empty for `none`, which leaves the choice to Chrome.
+  std::optional<std::wstring> data_dir = ReadDir(L"data_dir", L"data");
+  std::optional<std::wstring> cache_dir = ReadDir(L"cache_dir", L"cache");
+  std::wstring boss_key = GetIniString(L"general", L"boss_key");
+  std::wstring translate_key = GetIniString(L"general", L"translate_key");
+  bool win32k = GetIniBool(L"general", L"win32k", false);
+  bool ignore_policies = GetIniBool(L"general", L"ignore_policies", false);
+  bool suppress_false_upgrade_notification =
+      GetIniBool(L"general", L"suppress_false_upgrade_notification", false);
+  bool managed_updates = GetIniBool(L"general", L"managed_updates", false);
+  bool debug_log = GetIniBool(L"general", L"debug_log", false);
 
-  // tabs
-  bool IsKeepLastTab() const { return keep_last_tab_; }
-  bool IsDoubleClickClose() const { return double_click_close_; }
-  bool IsRightClickClose() const { return right_click_close_; }
-  bool IsWheelTab() const { return wheel_tab_; }
-  bool IsWheelTabWhenPressRightButton() const {
-    return wheel_tab_when_press_rbutton_;
-  }
-  bool IsHoverTab() const { return hover_tab_; }
-  int GetHoverTabDelay() const { return hover_tab_delay_; }
-  int GetOpenUrlNewTabMode() const { return open_url_new_tab_; }
-  int GetBookmarkNewTabMode() const { return bookmark_new_tab_; }
-  bool IsNewTabDisable() const { return new_tab_disable_; }
-  const std::vector<std::wstring>& GetDisableTabNames() const {
-    return disable_tab_names_;
-  }
+  bool keep_last_tab = GetIniBool(L"tabs", L"keep_last_tab", true);
+  bool double_click_close = GetIniBool(L"tabs", L"double_click_close", true);
+  bool right_click_close = GetIniBool(L"tabs", L"right_click_close", false);
+  bool wheel_tab = GetIniBool(L"tabs", L"wheel_tab", true);
+  bool wheel_tab_when_press_rbutton =
+      GetIniBool(L"tabs", L"wheel_tab_when_press_rbutton", true);
+  bool hover_tab = GetIniBool(L"tabs", L"hover_tab", false);
+  int hover_tab_delay = ReadHoverTabDelay();
+  int open_url_new_tab = GetIniInt(L"tabs", L"open_url_new_tab", 0);
+  int open_bookmark_new_tab = GetIniInt(L"tabs", L"open_bookmark_new_tab", 0);
+  bool new_tab_disable = GetIniBool(L"tabs", L"new_tab_disable", true);
+  std::vector<std::wstring> new_tab_disable_name = ReadNewTabNames();
 
-  // keymapping
-  using KeyMappingPair = std::pair<std::wstring, std::wstring>;
-  const auto& GetKeyMappings() const { return key_mappings_; }
+  std::vector<IniEntry> keymapping = ReadKeyMappings();
 
  private:
-  Config();
-  ~Config() = default;
-  Config(const Config&) = delete;
-  Config& operator=(const Config&) = delete;
-
-  void LoadConfig();
-  void LoadKeyMappings();
-  std::wstring LoadCommandLine();
-
-  std::optional<std::wstring> LoadDirPath(const std::wstring& dir_type);
-  int LoadHoverTabDelay();
-
- private:
-  // general
-  std::wstring command_line_;
-  std::wstring launch_on_startup_;
-  std::wstring launch_on_exit_;
-  std::optional<std::wstring> user_data_dir_;
-  std::optional<std::wstring> disk_cache_dir_;
-  std::wstring boss_key_;
-  std::wstring translate_key_;
-  bool win32k_;
-  bool ignore_policies_;
-  bool suppress_false_upgrade_notification_;
-  bool managed_updates_;
-  bool debug_log_;
-
-  // tabs
-  bool keep_last_tab_;
-  bool double_click_close_;
-  bool right_click_close_;
-  bool wheel_tab_;
-  bool wheel_tab_when_press_rbutton_;
-  bool hover_tab_;
-  int hover_tab_delay_;
-  int open_url_new_tab_;
-  int bookmark_new_tab_;
-  bool new_tab_disable_;
-  std::vector<std::wstring> disable_tab_names_;
-
-  // keymapping
-  std::vector<KeyMappingPair> key_mappings_;
+  static std::wstring ReadCommandLine();
+  static std::optional<std::wstring> ReadDir(const wchar_t* key,
+                                             const wchar_t* default_name);
+  static int ReadHoverTabDelay();
+  static std::vector<std::wstring> ReadNewTabNames();
+  static std::vector<IniEntry> ReadKeyMappings();
 };
 
-extern const Config& config;
+extern const Config config;
 
 #endif  // CHROME_PLUS_SRC_CONFIG_H_

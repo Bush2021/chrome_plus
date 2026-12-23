@@ -41,7 +41,7 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
 }  // namespace
 
 void IgnorePolicies() {
-  if (!config.IsIgnorePolicies()) {
+  if (!config.ignore_policies) {
     return;
   }
 

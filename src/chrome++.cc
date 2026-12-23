@@ -70,7 +70,7 @@ void ChromePlus() {
 // locks a file inside the directory, which makes every spelling of its path one
 // browser.
 void RunStartupCommands() {
-  if (config.GetLaunchOnStartup().empty() && config.GetLaunchOnExit().empty()) {
+  if (config.launch_on_startup.empty() && config.launch_on_exit.empty()) {
     return;
   }
   std::thread([] {
@@ -81,7 +81,7 @@ void RunStartupCommands() {
       return;
     }
     should_run_exit_cmd = true;
-    LaunchCommands(config.GetLaunchOnStartup());
+    LaunchCommands(config.launch_on_startup);
     // A mutex goes with the thread that owns it, so this thread has to outlive
     // the browser. Its end abandons the mutex, and the next browser's wait
     // returns WAIT_ABANDONED, which here means only that the holder is gone.
@@ -108,14 +108,14 @@ void LogBrowserDetailsOnceOwned() {
 // https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-exitprocess
 DECLSPEC_NORETURN void WINAPI MyExitProcess(UINT exit_code) {
   if (should_run_exit_cmd.exchange(false)) {
-    LaunchCommands(config.GetLaunchOnExit(), kExitCommandsWaitMs);
+    LaunchCommands(config.launch_on_exit, kExitCommandsWaitMs);
   }
   RawExitProcess(exit_code);
 }
 
 void ChromePlusCommand(LPWSTR param) {
   LogProcessStart();
-  if (config.IsManagedUpdates() &&
+  if (config.managed_updates &&
       GetSwitchValue(param, kFinishUpdateSwitch).has_value()) {
     ExitProcess(FinishUpdate());
   }

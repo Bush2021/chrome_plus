@@ -85,7 +85,7 @@ void CALLBACK TimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
 }  // namespace
 
 void OnHoverMove(const MOUSEHOOKSTRUCT& mouse) {
-  if (!config.IsHoverTab()) {
+  if (!config.hover_tab) {
     return;
   }
 
@@ -131,7 +131,7 @@ void OnHoverMove(const MOUSEHOOKSTRUCT& mouse) {
   // Re-issuing SetTimer with the same hwnd/id restarts the countdown, which
   // is exactly the stationary-dwell semantics: any movement resets the
   // clock. A zero delay is clamped by the system to USER_TIMER_MINIMUM.
-  if (SetTimer(root, kTimerId, config.GetHoverTabDelay(), TimerProc)) {
+  if (SetTimer(root, kTimerId, config.hover_tab_delay, TimerProc)) {
     timer_window = root;
   } else {
     timer_window = nullptr;

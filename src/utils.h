@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 // Chrome command IDs
@@ -53,8 +54,13 @@ uint64_t Fnv1aHash(std::span<const std::byte> bytes);
 // Parse the INI file
 std::wstring GetIniString(const wchar_t* section,
                           const wchar_t* key,
-                          const wchar_t* default_value);
+                          const wchar_t* default_value = L"");
 int GetIniInt(const wchar_t* section, const wchar_t* key, int default_value);
+bool GetIniBool(const wchar_t* section, const wchar_t* key, bool default_value);
+// Returns the lines of `section` as they are written.
+std::vector<std::wstring> GetIniLines(const wchar_t* section);
+using IniEntry = std::pair<std::wstring, std::wstring>;
+std::vector<IniEntry> GetIniSection(const wchar_t* section);
 
 // Returns the absolute, normalized form of `path`, or `path` unchanged when
 // it can't be resolved.

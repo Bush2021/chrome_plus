@@ -73,7 +73,7 @@ BOOL WINAPI MyUpdateProcThreadAttribute(
         PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_MASK);
     *policy_value_1 |= static_cast<DWORD64>(
         PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON);
-    if (config.IsWin32K()) {
+    if (config.win32k) {
       *policy_value_1 &= ~static_cast<DWORD64>(
           PROCESS_CREATION_MITIGATION_POLICY_WIN32K_SYSTEM_CALL_DISABLE_ALWAYS_ON);
     }

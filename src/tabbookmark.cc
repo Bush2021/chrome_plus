@@ -67,8 +67,8 @@ void ReplaceLastTab(HWND hwnd) {
 
 // What a click to close `tab` closes. Only `keep_last_tab` has to know.
 TabClose CloseAt(POINT pt, const TabId& tab) {
-  return config.IsKeepLastTab() ? WhatCloses(GetChromeRootWindowAt(pt), tab)
-                                : TabClose{};
+  return config.keep_last_tab ? WhatCloses(GetChromeRootWindowAt(pt), tab)
+                              : TabClose{};
 }
 
 // Notes what `close` closes. Returns whether that was the last tab, which this
@@ -161,7 +161,7 @@ int TakeWheelNotches(int delta) {
 
 // Use the mouse wheel to switch tabs
 bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
-  if (!config.IsWheelTab() && !config.IsWheelTabWhenPressRightButton()) {
+  if (!config.wheel_tab && !config.wheel_tab_when_press_rbutton) {
     return false;
   }
 
@@ -191,14 +191,14 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
   };
 
   // If it is used to switch tabs when the right button is held.
-  if (config.IsWheelTabWhenPressRightButton() && IsKeyPressed(VK_RBUTTON)) {
+  if (config.wheel_tab_when_press_rbutton && IsKeyPressed(VK_RBUTTON)) {
     if (const HWND window = GetTopWnd(GetFocus())) {
       return switch_tabs(window, L"with the right button held");
     }
   }
 
   // If the mouse wheel is used to switch tabs when the mouse is on the tab bar.
-  if (config.IsWheelTab()) {
+  if (config.wheel_tab) {
     if (IsOnTabBar(pmouse->pt)) {
       // The wheel also turns over a window that isn't in front.
       return switch_tabs(GetChromeRootWindowAt(pmouse->pt),
@@ -214,7 +214,7 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
 
 // Double-click to close tab.
 bool HandleDoubleClick(const Press& press) {
-  if (!config.IsDoubleClickClose()) {
+  if (!config.double_click_close) {
     return false;
   }
 
@@ -229,7 +229,7 @@ bool HandleDoubleClick(const Press& press) {
     return false;
   }
   const TabClose close = CloseAt(pt, press.tab);
-  if (config.IsKeepLastTab() && close.tab != press.tab) {
+  if (config.keep_last_tab && close.tab != press.tab) {
     // The command below would close the tab that Chrome selected instead.
     DebugLog(L"Double-click at {}: the tab is closing already", PointText(pt));
     return true;
@@ -250,7 +250,7 @@ void PostMouse(HWND hwnd, UINT message, WPARAM keys, POINT pt) {
 
 // Right-click to close tab (Hold Shift to show the original menu).
 bool HandleRightClick(const Press& press, HWND hwnd, POINT pt) {
-  if (IsKeyPressed(VK_SHIFT) || !config.IsRightClickClose()) {
+  if (IsKeyPressed(VK_SHIFT) || !config.right_click_close) {
     return false;
   }
 
@@ -274,7 +274,7 @@ bool HandleRightClick(const Press& press, HWND hwnd, POINT pt) {
 
 // Preserve the last tab when the middle button is clicked on the tab.
 bool HandleMiddleClick(const Press& press, POINT pt) {
-  if (!config.IsKeepLastTab()) {
+  if (!config.keep_last_tab) {
     return false;
   }
 
@@ -300,7 +300,7 @@ bool HandleMiddleClick(const Press& press, POINT pt) {
 }
 
 bool HandleCloseButton(const Press& press, POINT pt) {
-  if (!config.IsKeepLastTab() || !press.on_close_button) {
+  if (!config.keep_last_tab || !press.on_close_button) {
     return false;
   }
 
@@ -322,7 +322,7 @@ bool HandleDrag(const Press& press, POINT pt) {
   if (!IsPastDragDistance(press.point, pt, WindowFromPoint(pt))) {
     return false;
   }
-  if (config.GetBookmarkNewTabMode() != 0) {
+  if (config.open_bookmark_new_tab != 0) {
     LogPassedBookmark(pt, L"a drag from " + PointText(press.point));
   }
   return true;
@@ -330,7 +330,7 @@ bool HandleDrag(const Press& press, POINT pt) {
 
 // Open bookmarks in a new tab.
 bool HandleBookmark(POINT pt) {
-  const int mode = config.GetBookmarkNewTabMode();
+  const int mode = config.open_bookmark_new_tab;
   if (IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT) || mode == 0) {
     return false;
   }
@@ -340,8 +340,8 @@ bool HandleBookmark(POINT pt) {
     return false;
   }
 
-  if (config.IsNewTabDisable() &&
-      IsOnNewTab(GetForegroundWindow(), config.GetDisableTabNames())) {
+  if (config.new_tab_disable &&
+      IsOnNewTab(GetForegroundWindow(), config.new_tab_disable_name)) {
     DebugLog(L"Bookmark at {}: on the New Tab page, passed to Chrome",
              PointText(pt));
     return false;
@@ -362,7 +362,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
   PMOUSEHOOKSTRUCT pmouse = reinterpret_cast<PMOUSEHOOKSTRUCT>(lParam);
 
   const POINT pt = pmouse->pt;
-  const bool needs_tab = config.IsDoubleClickClose() || config.IsKeepLastTab();
+  const bool needs_tab = config.double_click_close || config.keep_last_tab;
 
   switch (wParam) {
     case WM_MOUSEMOVE:
@@ -443,7 +443,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK:
       CancelHover();
-      right_press = PressAt(pt, config.IsRightClickClose());
+      right_press = PressAt(pt, config.right_click_close);
       return false;
     case WM_NCRBUTTONDOWN:
       CancelHover();
@@ -463,7 +463,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
 }
 
 bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
-  if (!config.IsKeepLastTab()) {
+  if (!config.keep_last_tab) {
     return false;
   }
 
@@ -507,7 +507,7 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
 }
 
 bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
-  const int mode = config.GetOpenUrlNewTabMode();
+  const int mode = config.open_url_new_tab;
   // With one of these keys, Enter opens a new window or tab, or adds `.com`.
   if (mode == 0 || wParam != VK_RETURN || IsKeyPressed(VK_MENU) ||
       IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT)) {
@@ -523,8 +523,8 @@ bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
     return true;
   }
 
-  if (config.IsNewTabDisable() &&
-      IsOnNewTab(GetForegroundWindow(), config.GetDisableTabNames())) {
+  if (config.new_tab_disable &&
+      IsOnNewTab(GetForegroundWindow(), config.new_tab_disable_name)) {
     DebugLog(
         L"Enter in the address bar: on the New Tab page, passed to Chrome");
     return false;

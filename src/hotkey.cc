@@ -253,7 +253,7 @@ void Hotkey(std::wstring_view keys, HotkeyAction action) {
 }  // anonymous namespace
 
 void GetHotkey() {
-  const auto& boss_key = config.GetBossKey();
+  const auto& boss_key = config.boss_key;
   if (!boss_key.empty()) {
     Hotkey(boss_key, HideAndShow);
   }

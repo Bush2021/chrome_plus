@@ -66,14 +66,9 @@ void LogIni() {
   }
   DebugLog(L"{}:", GetIniPath());
   for (const wchar_t* section : {L"general", L"tabs", L"keymapping"}) {
-    std::vector<wchar_t> buffer(32768);
-    ::GetPrivateProfileSectionW(section, buffer.data(),
-                                static_cast<DWORD>(buffer.size()),
-                                GetIniPath().c_str());
-    for (const wchar_t* entry = buffer.data(); *entry;
-         entry += wcslen(entry) + 1) {
-      if (*entry != L';') {
-        DebugLog(L"  [{}] {}", section, entry);
+    for (const std::wstring& line : GetIniLines(section)) {
+      if (!line.starts_with(L';')) {
+        DebugLog(L"  [{}] {}", section, line);
       }
     }
   }

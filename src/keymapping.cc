@@ -22,7 +22,7 @@ struct KeyMapping {
   UINT target_modifiers;
   int target_command;
   // The ini entry, for the debug log.
-  const Config::KeyMappingPair* entry;
+  const IniEntry* entry;
 };
 
 struct TranslateKey {
@@ -260,7 +260,7 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return true;
   }
 
-  DebugLog(L"Translate key {}: opened Translate", config.GetTranslateKey());
+  DebugLog(L"Translate key {}: opened Translate", config.translate_key);
   const HWND browser = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
   ExecuteCommand(IDC_SHOW_TRANSLATE, browser);
   translate_deadline_ticks = GetTickCount64() + kTranslateWaitMs;
@@ -280,7 +280,7 @@ int ParseCommand(std::wstring_view str) {
 }
 
 void InitKeyMapping() {
-  const auto& mappings = config.GetKeyMappings();
+  const auto& mappings = config.keymapping;
 
   for (const auto& entry : mappings) {
     const auto& [source, target] = entry;
@@ -328,7 +328,7 @@ void InitKeyMapping() {
 }
 
 void InitTranslateKey() {
-  const auto& translate_key_str = config.GetTranslateKey();
+  const auto& translate_key_str = config.translate_key;
   if (translate_key_str.empty()) {
     return;
   }
