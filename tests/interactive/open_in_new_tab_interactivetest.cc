@@ -79,6 +79,28 @@ TEST_F(AddressBarTest, OpensInABackgroundTab) {
   EXPECT_EQ(KeyboardLayout(), layout);
 }
 
+// Chrome++ once turned Shift+Enter into Shift+Alt+Enter, a background tab.
+TEST_F(AddressBarTest, ShiftEnterOpensAWindow) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press({VK_SHIFT}, VK_RETURN);
+  ASSERT_TRUE(PagesBecome({"One", "Typed"}));
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 1; }));
+}
+
+// With Alt, Chrome doesn't add `www.` and `.com`.
+TEST_F(AddressBarTest, CtrlEnterCompletesTheAddress) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  TypeAddress(L"example");
+  Press({VK_CONTROL}, VK_RETURN);
+  EXPECT_TRUE(WaitUntil([&] {
+    return devtools_->Call("Target.getTargets")
+        .contains("https://www.example.com");
+  }));
+  // UI Automation can miss the tabs while a page loads.
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 1; }));
+}
+
 // Regression: #20
 TEST_F(AddressBarTest, NewTabPageOpensInItsTab) {
   StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"chrome://newtab/"});

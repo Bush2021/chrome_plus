@@ -683,8 +683,10 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
 }
 
 bool HandleOpenUrlNewTab(WPARAM wParam) {
-  int mode = config.GetOpenUrlNewTabMode();
-  if (mode == 0 || wParam != VK_RETURN || IsKeyPressed(VK_MENU)) {
+  const int mode = config.GetOpenUrlNewTabMode();
+  // With one of these keys, Enter opens a new window or tab, or adds `.com`.
+  if (mode == 0 || wParam != VK_RETURN || IsKeyPressed(VK_MENU) ||
+      IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT)) {
     return false;
   }
 
