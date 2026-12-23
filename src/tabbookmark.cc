@@ -6,17 +6,45 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "config.h"
 #include "inputhook.h"
+#include "tabstrip.h"
 #include "uia.h"
 #include "utils.h"
 
 namespace {
 
 constexpr UINT kDefaultDpi = 96;
-POINT lbutton_down_point = {-1, -1};
-POINT mbutton_down_point = {-1, -1};
+
+// Why Chrome doesn't get the rest of a press.
+constexpr std::wstring_view kAfterClose = L"the tab close";
+constexpr std::wstring_view kAfterWheel =
+    L"the wheel tab switch, so no context menu";
+
+// A press of a mouse button, from the button going down until it next goes
+// down. That starts a new press over the title bar too: messages swallowed past
+// it would leave a dead click on a caption button, or a window that keeps
+// dragging after release (#280).
+struct Press {
+  POINT point = {-1, -1};
+  // The tab under the cursor then. Empty when there was none.
+  TabId tab;
+  bool on_close_button = false;
+  // Set once Chrome++ has acted on the press. Chrome gets no more messages of
+  // it, nor double-clicks that go on from it: quick clicks would close more
+  // tabs, or crash a Chrome with vertical tabs (#220).
+  std::wstring_view done;
+};
+
+Press left_press;
+Press middle_press;
+Press right_press;
+// Windows pairs two clicks into a double-click by time and distance alone, even
+// when the first was on the new-tab button and the second on a tab that moved
+// under the cursor (#280).
+bool double_click_began_on_tab = false;
 
 constexpr UINT_PTR kHoverTabTimerId = 0x68764254;  // 'hvBT'
 // Non-null while a dwell timer is armed on that top-level window.
@@ -35,19 +63,46 @@ std::optional<POINT> last_hover_move_point;
 // reverting the switch the user just made. Cleared once the cursor travels
 // beyond the jitter threshold.
 std::optional<POINT> wheel_switch_point;
-// Whether the wheel switched tabs with the right button held, whose release
-// then opens no menu.
-bool wheel_tab_ing_with_rbutton = false;
 
-// Whether closing the tab under the cursor would close the window.
-bool ClosesLastTab(const TabHitResult& hit) {
-  return hit.tab_count == 1 && hit.tab_to_close;
+// Looks for the tab only when `needs_tab`, so that other clicks don't pay for
+// the search.
+Press PressAt(POINT pt, bool needs_tab) {
+  Press press{.point = pt};
+  if (needs_tab) {
+    if (auto hit = FindTabAt(pt)) {
+      press.tab = std::move(hit->id);
+      press.on_close_button = hit->on_close_button;
+    }
+  }
+  return press;
 }
 
 // Closing the only tab this way leaves the window open.
 void ReplaceLastTab(HWND hwnd) {
   ExecuteCommand(IDC_NEW_TAB, hwnd);
   ExecuteCommand(IDC_WINDOW_CLOSE_OTHER_TABS, hwnd);
+}
+
+// What a click to close `tab` closes. Only `keep_last_tab` has to know.
+TabClose CloseAt(POINT pt, const TabId& tab) {
+  return config.IsKeepLastTab() ? WhatCloses(GetChromeRootWindowAt(pt), tab)
+                                : TabClose{};
+}
+
+// Notes what `close` closes. Returns whether that was the last tab, which this
+// replaces.
+bool ReplaceIfLast(const TabClose& close, std::wstring_view gesture, POINT pt) {
+  if (!close.tab) {
+    return false;
+  }
+  NoteClosingTab(*close.tab);
+  if (close.open_tabs != 1) {
+    return false;
+  }
+  ReplaceLastTab(WindowFromPoint(pt));
+  DebugLog(L"{} at {}: replaced the last tab with a new one", gesture,
+           PointText(pt));
+  return true;
 }
 
 // Logs a gesture left to Chrome with what was under the cursor, so a report
@@ -86,8 +141,6 @@ bool Swallow(std::wstring_view message, POINT pt, std::wstring_view after) {
   DebugLog(L"{} at {}: swallowed after {}", message, PointText(pt), after);
   return true;
 }
-
-constexpr wchar_t kAfterClose[] = L"the tab close";
 
 // One turn of the wheel or one touchpad scroll sends dozens of events. A wheel
 // event is logged when its outcome differs from the previous event's or the
@@ -196,7 +249,7 @@ void CALLBACK HoverTabTimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
     return;
   }
 
-  const auto hit = FindTabHitResult(pt, false, true);
+  const auto hit = FindTabAt(pt);
   if (!hit || hit->on_close_button) {
     return;
   }
@@ -287,7 +340,9 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
       // `wheel_switch_point`).
       wheel_switch_point = pmouse->pt;
       // Only a switch with the right button held keeps its menu closed (#198).
-      wheel_tab_ing_with_rbutton = IsKeyPressed(VK_RBUTTON);
+      if (IsKeyPressed(VK_RBUTTON)) {
+        right_press.done = kAfterWheel;
+      }
     }
     const std::wstring_view direction = notches > 0 ? L"previous" : L"next";
     if (notches != 0 && IsDebugLogEnabled() &&
@@ -321,55 +376,50 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
 }
 
 // Double-click to close tab.
-bool HandleDoubleClick(const MOUSEHOOKSTRUCT* pmouse) {
+bool HandleDoubleClick(const Press& press) {
   if (!config.IsDoubleClickClose()) {
     return false;
   }
 
-  const POINT pt = pmouse->pt;
-  HWND hwnd = WindowFromPoint(pt);
-  const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), true);
-  if (!hit || hit->on_close_button) {
+  const POINT pt = press.point;
+  if (!double_click_began_on_tab || press.tab.empty() ||
+      press.on_close_button) {
     LogPassedGesture(L"Double-click", pt,
-                     hit ? L"on the close button" : L"not on a tab");
+                     !double_click_began_on_tab
+                         ? L"the first click wasn't on a tab"
+                     : press.tab.empty() ? L"not on a tab"
+                                         : L"on the close button");
     return false;
   }
-  if (config.IsKeepLastTab() && hit->tab_to_close != hit->tab) {
+  const TabClose close = CloseAt(pt, press.tab);
+  if (config.IsKeepLastTab() && close.tab != press.tab) {
     // The command below would close the tab that Chrome selected instead.
     DebugLog(L"Double-click at {}: the tab is closing already", PointText(pt));
     return true;
   }
-  NoteClosingTab(hit->tab_to_close);
-  if (ClosesLastTab(*hit)) {
-    ReplaceLastTab(hwnd);
-    DebugLog(L"Double-click at {}: replaced the last tab with a new one",
-             PointText(pt));
-  } else {
-    ExecuteCommand(IDC_CLOSE_TAB, hwnd);
+  if (!ReplaceIfLast(close, L"Double-click", pt)) {
+    ExecuteCommand(IDC_CLOSE_TAB, WindowFromPoint(pt));
     DebugLog(L"Double-click at {}: closed the tab", PointText(pt));
   }
   return true;
 }
 
 // Right-click to close tab (Hold Shift to show the original menu).
-bool HandleRightClick(const MOUSEHOOKSTRUCT* pmouse) {
+bool HandleRightClick(const Press& press, POINT pt) {
   if (IsKeyPressed(VK_SHIFT) || !config.IsRightClickClose()) {
     return false;
   }
 
-  const POINT pt = pmouse->pt;
-  HWND hwnd = WindowFromPoint(pt);
-  const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), false);
+  const auto hit = FindTabAt(pt);
   if (!hit) {
     LogPassedGesture(L"Right-click", pt, L"not on a tab");
     return false;
   }
-  NoteClosingTab(hit->tab_to_close);
-  if (ClosesLastTab(*hit)) {
-    ReplaceLastTab(hwnd);
-    DebugLog(L"Right-click at {}: replaced the last tab with a new one",
-             PointText(pt));
-  } else {
+  if (hit->id != press.tab) {
+    LogPassedGesture(L"Right-click", pt, L"the button went down elsewhere");
+    return false;
+  }
+  if (!ReplaceIfLast(CloseAt(pt, hit->id), L"Right-click", pt)) {
     // The injected middle click carries `GetMagicCode()`, so `MouseProc`
     // passes it to Chrome instead of handling it again.
     SendKey({VK_MBUTTON});
@@ -380,70 +430,58 @@ bool HandleRightClick(const MOUSEHOOKSTRUCT* pmouse) {
 }
 
 // Preserve the last tab when the middle button is clicked on the tab.
-bool HandleMiddleClick(const MOUSEHOOKSTRUCT* pmouse) {
+bool HandleMiddleClick(const Press& press, POINT pt) {
   if (!config.IsKeepLastTab()) {
     return false;
   }
 
-  const POINT pt = pmouse->pt;
-  HWND hwnd = WindowFromPoint(pt);
-  const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), false);
+  const auto hit = FindTabAt(pt);
   if (!hit) {
     LogPassedGesture(L"Middle click", pt, L"not on a tab");
     return false;
   }
   // Chrome closes a tab only when the button goes down and up on it
   // (`Tab::OnMouseReleased` in chrome/browser/ui/views/tabs/tab.cc).
-  RECT rect;
-  if (FAILED(hit->tab->get_CurrentBoundingRectangle(&rect)) ||
-      !PtInRect(&rect, mbutton_down_point)) {
+  if (hit->id != press.tab) {
     LogPassedGesture(L"Middle click", pt, L"the button went down elsewhere");
     return false;
   }
 
-  NoteClosingTab(hit->tab_to_close);
-  if (ClosesLastTab(*hit)) {
-    ReplaceLastTab(hwnd);
-    DebugLog(L"Middle click at {}: replaced the last tab with a new one",
-             PointText(pt));
+  const TabClose close = CloseAt(pt, hit->id);
+  if (ReplaceIfLast(close, L"Middle click", pt)) {
     return true;
   }
   DebugLog(L"Middle click at {}: {} tabs, passed to Chrome", PointText(pt),
-           hit->tab_count);
+           close.open_tabs);
   return false;
 }
 
-bool HandleCloseButton(const MOUSEHOOKSTRUCT* pmouse) {
-  if (!config.IsKeepLastTab()) {
+bool HandleCloseButton(const Press& press, POINT pt) {
+  if (!config.IsKeepLastTab() || !press.on_close_button) {
     return false;
   }
 
-  const POINT pt = pmouse->pt;
-  HWND hwnd = WindowFromPoint(pt);
-  const auto hit = FindTabHitResult(pt, config.IsKeepLastTab(), true);
-  if (!hit || !hit->on_close_button) {
+  const auto hit = FindTabAt(pt);
+  if (!hit || !hit->on_close_button || hit->id != press.tab) {
     return false;
   }
-  NoteClosingTab(hit->tab_to_close);
-  if (!ClosesLastTab(*hit)) {
-    DebugLog(L"Close button at {}: {} tabs, passed to Chrome", PointText(pt),
-             hit->tab_count);
-    return false;
+  const TabClose close = CloseAt(pt, hit->id);
+  if (ReplaceIfLast(close, L"Close button", pt)) {
+    return true;
   }
-  ReplaceLastTab(hwnd);
-  DebugLog(L"Close button at {}: replaced the last tab with a new one",
-           PointText(pt));
-  return true;
+  DebugLog(L"Close button at {}: {} tabs, passed to Chrome", PointText(pt),
+           close.open_tabs);
+  return false;
 }
 
 // Check if mouse movement is a drag operation.
 // Since `MouseProc` hook doesn't handle any drag-related events,
 // this detection can return early to avoid interference.
-bool HandleDrag(const MOUSEHOOKSTRUCT* pmouse) {
+bool HandleDrag(const Press& press, const MOUSEHOOKSTRUCT* pmouse) {
   // https://source.chromium.org/chromium/chromium/src/+/main:ui/views/view.cc;l=127;drc=f67ec84a19893049f899352c79fa990872da2ff7
   constexpr UINT kDragThreshold = 8;
-  const UINT dx = std::abs(pmouse->pt.x - lbutton_down_point.x);
-  const UINT dy = std::abs(pmouse->pt.y - lbutton_down_point.y);
+  const UINT dx = std::abs(pmouse->pt.x - press.point.x);
+  const UINT dy = std::abs(pmouse->pt.y - press.point.y);
   if (dx <= kDragThreshold && dy <= kDragThreshold) {
     return false;
   }
@@ -501,139 +539,112 @@ bool HandleBookmark(const MOUSEHOOKSTRUCT* pmouse) {
 bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
   PMOUSEHOOKSTRUCT pmouse = reinterpret_cast<PMOUSEHOOKSTRUCT>(lParam);
 
-  // Set when a tab-closing handler succeeds. While active, subsequent messages
-  // in the same click sequence are swallowed to prevent Windows' consecutive
-  // DBLCLK messages from closing extra tabs or crashing vertical tabs.
-  // Cleared on the next button-down of the same button. The NC variants must
-  // clear too: caption gestures (drag, caption buttons) start with
-  // `WM_NCLBUTTONDOWN`, and a flag that only `WM_LBUTTONDOWN` clears outlives
-  // the close gesture and swallows the next gesture's `WM_LBUTTONUP` -- a dead
-  // first click on caption buttons, or a window that keeps dragging after
-  // release (#280).
-  static bool closing_tab_by_dblclk = false;
-  static bool closing_tab_by_middle = false;
-  static bool closing_tab_by_right = false;
-  // Windows pairs two nearby clicks into one double-click by time and distance
-  // alone, even when the first landed on the new-tab button (or other non-tab
-  // chrome) and the second on a tab that shifted under the cursor. Only treat
-  // DBLCLK as close when the preceding LBUTTONDOWN was on a tab body (#280).
-  static bool last_lbutton_down_on_tab = false;
+  const POINT pt = pmouse->pt;
+  const bool needs_tab = config.IsDoubleClickClose() || config.IsKeepLastTab();
 
   switch (wParam) {
     case WM_MOUSEMOVE:
       HandleHoverTab(pmouse);
-      return false;
-    case WM_LBUTTONDOWN:
-    case WM_NCLBUTTONDOWN:
-      CancelHoverTabTimer();
-      closing_tab_by_dblclk = false;
-      last_lbutton_down_on_tab = false;
-      if (wParam == WM_LBUTTONDOWN) {
-        // Simply record the position of `LBUTTONDOWN` for drag detection
-        lbutton_down_point = pmouse->pt;
-        // Gate on the config so clicks pay the UIA hit test only when
-        // double-click close can consume the result.
-        if (config.IsDoubleClickClose()) {
-          const auto hit = FindTabHitResult(pmouse->pt, false, true);
-          last_lbutton_down_on_tab = hit && !hit->on_close_button;
-        }
-      }
-      return false;
-    case WM_MBUTTONDOWN:
-    case WM_NCMBUTTONDOWN:
-      CancelHoverTabTimer();
-      mbutton_down_point = pmouse->pt;
-      closing_tab_by_middle = false;
-      return false;
-    case WM_RBUTTONDOWN:
-    case WM_NCRBUTTONDOWN:
-      CancelHoverTabTimer();
-      closing_tab_by_right = false;
-      return false;
-    case WM_LBUTTONUP:
-      if (closing_tab_by_dblclk) {
-        return Swallow(L"WM_LBUTTONUP", pmouse->pt, kAfterClose);
-      }
-      if (HandleDrag(pmouse)) {
-        return false;
-      } else if (HandleBookmark(pmouse)) {
-        return true;
-      } else if (HandleCloseButton(pmouse)) {
-        closing_tab_by_dblclk = true;
-        return true;
-      }
-      return false;
-    case WM_NCLBUTTONUP:
-      // The trailing UP of a double-click close arrives as an NC message when
-      // the close leaves caption area (empty tab strip) under the cursor;
-      // swallow it like the client-area UP. Any later NC UP belongs to a new
-      // gesture whose button-down already cleared the flag.
-      return closing_tab_by_dblclk &&
-             Swallow(L"WM_NCLBUTTONUP", pmouse->pt, kAfterClose);
-    case WM_RBUTTONUP:
-      if (closing_tab_by_right) {
-        return Swallow(L"WM_RBUTTONUP", pmouse->pt, kAfterClose);
-      }
-      if (wheel_tab_ing_with_rbutton) {
-        // Swallow the first RBUTTONUP that follows a wheel-based tab switch to
-        // suppress Chrome's context menu; the RBUTTONUP arrives after
-        // WM_MOUSEWHEEL.
-        wheel_tab_ing_with_rbutton = false;
-        return Swallow(L"WM_RBUTTONUP", pmouse->pt,
-                       L"the wheel tab switch, so no context menu");
-      } else if (HandleRightClick(pmouse)) {
-        closing_tab_by_right = true;
-        return true;
-      }
       return false;
     case WM_MOUSEWHEEL:
       // An explicit wheel switch inside the dwell window must not be
       // overridden by the pending hover activation.
       CancelHoverTabTimer();
       return HandleMouseWheel(lParam, pmouse);
+
+    case WM_LBUTTONDOWN:
+      CancelHoverTabTimer();
+      left_press = PressAt(pt, needs_tab);
+      double_click_began_on_tab =
+          !left_press.tab.empty() && !left_press.on_close_button;
+      return false;
+    case WM_NCLBUTTONDOWN:
+      CancelHoverTabTimer();
+      left_press = {.point = pt};
+      double_click_began_on_tab = false;
+      return false;
     case WM_LBUTTONDBLCLK:
-      if (closing_tab_by_dblclk) {
-        // Windows generates consecutive WM_LBUTTONDBLCLK for rapid clicks
-        // at the same position (no WM_LBUTTONDOWN in between). Swallow
-        // them to ensure one double-click gesture closes exactly one tab.
-        return Swallow(L"WM_LBUTTONDBLCLK", pmouse->pt, kAfterClose);
+      // Windows sends one after another for quick clicks at one point.
+      if (!left_press.done.empty()) {
+        return Swallow(L"WM_LBUTTONDBLCLK", pt, left_press.done);
       }
-      // Require the first click of the double-click pair to be on a tab.
-      // Otherwise "new tab, then a quick click on a tab" becomes a system
-      // DBLCLK and would close that tab.
-      if (!last_lbutton_down_on_tab) {
-        if (config.IsDoubleClickClose()) {
-          LogPassedGesture(L"Double-click", pmouse->pt,
-                           L"the first click wasn't on a tab");
-        }
+      left_press = PressAt(pt, needs_tab);
+      if (!HandleDoubleClick(left_press)) {
         return false;
       }
-      if (HandleDoubleClick(pmouse)) {
-        // Swallow the double-click so Chrome does not process it on the
-        // now-destroyed tab (prevents crash on vertical tabs, issue #220).
-        // Also keep the flag active to suppress the following WM_LBUTTONUP
-        // (orphan UP in the DOWN-UP-DBLCLK-UP sequence) and any further
-        // consecutive DBLCLK messages from rapid clicking.
-        closing_tab_by_dblclk = true;
+      left_press.done = kAfterClose;
+      return true;
+    case WM_LBUTTONUP:
+      if (!left_press.done.empty()) {
+        return Swallow(L"WM_LBUTTONUP", pt, left_press.done);
+      }
+      if (HandleDrag(left_press, pmouse)) {
+        return false;
+      }
+      if (HandleBookmark(pmouse)) {
         return true;
       }
+      if (!HandleCloseButton(left_press, pt)) {
+        return false;
+      }
+      left_press.done = kAfterClose;
+      return true;
+    case WM_NCLBUTTONUP:
+      // A double-click that closes a tab can leave the title bar under the
+      // cursor.
+      return !left_press.done.empty() &&
+             Swallow(L"WM_NCLBUTTONUP", pt, left_press.done);
+
+    case WM_MBUTTONDBLCLK:
+      if (!middle_press.done.empty()) {
+        return Swallow(L"WM_MBUTTONDBLCLK", pt, middle_press.done);
+      }
+      [[fallthrough]];
+    case WM_MBUTTONDOWN:
+      CancelHoverTabTimer();
+      middle_press = PressAt(pt, needs_tab);
+      return false;
+    case WM_NCMBUTTONDOWN:
+      CancelHoverTabTimer();
+      middle_press = {.point = pt};
       return false;
     case WM_MBUTTONUP:
-      if (closing_tab_by_middle) {
-        return Swallow(L"WM_MBUTTONUP", pmouse->pt, kAfterClose);
+      if (!middle_press.done.empty()) {
+        return Swallow(L"WM_MBUTTONUP", pt, middle_press.done);
       }
-      if (HandleMiddleClick(pmouse)) {
-        closing_tab_by_middle = true;
-        return true;
+      if (!HandleMiddleClick(middle_press, pt)) {
+        return false;
       }
-      return false;
-    case WM_MBUTTONDBLCLK:
-      mbutton_down_point = pmouse->pt;
-      return closing_tab_by_middle &&
-             Swallow(L"WM_MBUTTONDBLCLK", pmouse->pt, kAfterClose);
+      middle_press.done = kAfterClose;
+      return true;
+
     case WM_RBUTTONDBLCLK:
-      return closing_tab_by_right &&
-             Swallow(L"WM_RBUTTONDBLCLK", pmouse->pt, kAfterClose);
+      if (!right_press.done.empty()) {
+        return Swallow(L"WM_RBUTTONDBLCLK", pt, right_press.done);
+      }
+      [[fallthrough]];
+    case WM_RBUTTONDOWN:
+      CancelHoverTabTimer();
+      right_press = PressAt(pt, config.IsRightClickClose());
+      return false;
+    case WM_NCRBUTTONDOWN:
+      CancelHoverTabTimer();
+      right_press = {.point = pt};
+      return false;
+    case WM_RBUTTONUP:
+      if (right_press.done == kAfterWheel) {
+        // A quick second click opens the menu.
+        right_press = {};
+        return Swallow(L"WM_RBUTTONUP", pt, kAfterWheel);
+      }
+      if (!right_press.done.empty()) {
+        return Swallow(L"WM_RBUTTONUP", pt, right_press.done);
+      }
+      if (!HandleRightClick(right_press, pt)) {
+        return false;
+      }
+      right_press.done = kAfterClose;
+      return true;
   }
   return false;
 }

@@ -1,0 +1,64 @@
+#include "tabstrip.h"
+
+#include <windows.h>
+
+#include <algorithm>
+#include <vector>
+
+void ClosingTabs::Add(const TabId& tab, ULONGLONG now) {
+  if (!tab.empty()) {
+    tabs_.push_back({tab, now});
+  }
+}
+
+bool ClosingTabs::IsClosing(const Tab& tab) const {
+  return std::ranges::contains(tabs_, tab.id, &ClosingTab::id);
+}
+
+std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
+  // Far longer than a tab takes to close: a slow computer draws few frames.
+  constexpr ULONGLONG kMaxClosingMs = 2000;
+  std::erase_if(tabs_, [now](const ClosingTab& closing) {
+    return now - closing.since > kMaxClosingMs;
+  });
+
+  // Chrome selects another tab once the selected one closes. While none is, the
+  // tab noted last is open: Chrome hasn't got to it yet, its page asked the
+  // person to stay, or it is pinned and Chrome wants Ctrl+W twice. The tabs
+  // noted before it only look selected.
+  if (std::ranges::none_of(strip.tabs, [this](const Tab& tab) {
+        return tab.selected && !IsClosing(tab);
+      })) {
+    const auto last =
+        std::ranges::find_last_if(tabs_, [&strip](const ClosingTab& closing) {
+          const auto tab = std::ranges::find(strip.tabs, closing.id, &Tab::id);
+          return tab != strip.tabs.end() && tab->selected;
+        });
+    if (!last.empty()) {
+      tabs_.erase(last.begin());
+    }
+  }
+
+  std::vector<Tab> open = strip.tabs;
+  std::erase_if(open, [this](const Tab& tab) { return IsClosing(tab); });
+  return open;
+}
+
+// A horizontal tab that is closing passes a click to close it on to the next
+// open one, so that each of a few quick clicks closes a tab. A vertical one
+// ignores it.
+// (`TabContainer::GetModelIndexOfFirstNonClosingTab` in
+// chrome/browser/ui/views/tabs/tab_container.cc)
+TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
+                                 const TabId& clicked,
+                                 ULONGLONG now) {
+  TabClose close{.open_tabs = static_cast<int>(Open(strip, now).size())};
+  const auto first = std::ranges::find(strip.tabs, clicked, &Tab::id);
+  const auto next =
+      std::find_if(first, strip.tabs.end(),
+                   [this](const Tab& tab) { return !IsClosing(tab); });
+  if (next != strip.tabs.end() && (next == first || !strip.vertical)) {
+    close.tab = next->id;
+  }
+  return close;
+}

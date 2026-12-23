@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "com_initializer.h"
+#include "tabstrip.h"
 #include "utils.h"
 
 namespace {
@@ -78,16 +79,6 @@ struct TabUiCache {
   TabContainer container;
 };
 
-// A tab closed by a gesture that Chrome++ saw. Chrome keeps it in the tree
-// while it slides out, 200 ms or more, and a page with an unload handler keeps
-// its tab for longer. UI Automation shows no difference from an open tab: even
-// `IsSelected` stays as it was.
-// (`TabContainer::RemoveTab` in chrome/browser/ui/views/tabs/tab_container.cc)
-struct ClosingTab {
-  ComPtr<IUIAutomationElement> element;
-  ULONGLONG since_ticks = 0;
-};
-
 // TODO: Evaluate `IUIAutomationCacheRequest` and `BuildCache` for tab
 // enumeration if tab scans become a measurable hot path.
 struct UiaSession {
@@ -102,7 +93,7 @@ struct UiaSession {
   ComPtr<IUIAutomationCacheRequest> raw_view_request;
   CachedClassConditions class_conditions;
   TabUiCache tab_ui_cache;
-  std::vector<ClosingTab> closing_tabs;
+  ClosingTabs closing_tabs;
 };
 
 UiaSession& GetThreadLocalUiaSession() {
@@ -1009,107 +1000,28 @@ ComPtr<IUIAutomationElement> FindSelectedTabElement(
   return selected == tabs.end() ? nullptr : *selected;
 }
 
-bool IsSameElement(const UiaSession& session,
-                   const ComPtr<IUIAutomationElement>& a,
-                   const ComPtr<IUIAutomationElement>& b) {
-  BOOL same = FALSE;
-  return SUCCEEDED(
-             session.automation->CompareElements(a.Get(), b.Get(), &same)) &&
-         same;
+TabId GetTabId(const ComPtr<IUIAutomationElement>& tab) {
+  TabId id;
+  SAFEARRAY* array = nullptr;
+  if (FAILED(tab->GetRuntimeId(&array)) || !array) {
+    return id;
+  }
+  int* data = nullptr;
+  if (SUCCEEDED(SafeArrayAccessData(array, reinterpret_cast<void**>(&data)))) {
+    id.assign(data, data + array->rgsabound[0].cElements);
+    SafeArrayUnaccessData(array);
+  }
+  SafeArrayDestroy(array);
+  return id;
 }
 
-bool IsClosing(const UiaSession& session,
-               const ComPtr<IUIAutomationElement>& tab) {
-  return std::ranges::any_of(
-      session.closing_tabs, [&](const ClosingTab& closing) {
-        return IsSameElement(session, closing.element, tab);
-      });
-}
-
-// The tabs that stay in the window, with those hidden in a collapsed group.
-std::vector<ComPtr<IUIAutomationElement>> FindOpenTabElements(
-    UiaSession* session,
-    const TabContainer& tab_container) {
-  // Far longer than a tab takes to close: a slow computer draws few frames.
-  constexpr ULONGLONG kMaxClosingMs = 2000;
-  const ULONGLONG now = GetTickCount64();
-  std::erase_if(session->closing_tabs, [now](const ClosingTab& closing) {
-    return now - closing.since_ticks > kMaxClosingMs;
-  });
-
-  auto tabs = FindRawTabElements(*session, tab_container);
-  if (session->closing_tabs.empty()) {
-    return tabs;
+TabStrip ReadTabStrip(const UiaSession& session,
+                      const TabContainer& tab_container) {
+  TabStrip strip{.vertical = tab_container.kind == TabContainerKind::kUnified};
+  for (const auto& tab : FindRawTabElements(session, tab_container)) {
+    strip.tabs.push_back({GetTabId(tab), IsSelected(tab)});
   }
-  // Chrome selects another tab once the selected one closes. While none is, the
-  // tab noted last is open: Chrome hasn't got to it yet, its page asked the
-  // person to stay, or it is pinned and Chrome wants Ctrl+W twice. The tabs
-  // noted before it only look selected.
-  if (std::ranges::none_of(tabs, [&](const auto& tab) {
-        return !IsClosing(*session, tab) && IsSelected(tab);
-      })) {
-    const auto last = std::ranges::find_last_if(
-        session->closing_tabs,
-        [](const ClosingTab& closing) { return IsSelected(closing.element); });
-    if (!last.empty()) {
-      session->closing_tabs.erase(last.begin());
-    }
-  }
-  std::erase_if(tabs,
-                [&](const auto& tab) { return IsClosing(*session, tab); });
-  return tabs;
-}
-
-// What Chrome closes when `tab` is clicked to close it. A horizontal tab that
-// is closing passes the click on to the next open one, so that each of a few
-// quick clicks closes a tab. A vertical one ignores it.
-// (`TabContainer::GetModelIndexOfFirstNonClosingTab` in
-// chrome/browser/ui/views/tabs/tab_container.cc)
-ComPtr<IUIAutomationElement> FindTabToClose(
-    const UiaSession& session,
-    const TabContainer& tab_container,
-    const ComPtr<IUIAutomationElement>& tab) {
-  if (!IsClosing(session, tab)) {
-    return tab;
-  }
-  if (tab_container.kind != TabContainerKind::kHorizontal) {
-    return nullptr;
-  }
-  const auto tabs = FindRawTabElements(session, tab_container);
-  auto next = std::ranges::find_if(tabs, [&](const auto& other) {
-    return IsSameElement(session, tab, other);
-  });
-  next = std::find_if(next, tabs.end(), [&](const auto& other) {
-    return !IsClosing(session, other);
-  });
-  return next == tabs.end() ? nullptr : *next;
-}
-
-std::optional<TabHitResult> BuildTabHitResult(UiaSession* session,
-                                              const TabContainer& tab_container,
-                                              POINT pt,
-                                              bool need_count,
-                                              bool need_close_button) {
-  const auto tab_element =
-      FindFirstInArray(FindTabElements(*session, tab_container),
-                       [pt](const ComPtr<IUIAutomationElement>& tab) {
-                         return ContainsPoint(tab, pt);
-                       });
-  if (!tab_element) {
-    return std::nullopt;
-  }
-
-  TabHitResult hit_result;
-  hit_result.tab = tab_element;
-  if (need_count) {
-    hit_result.tab_count =
-        static_cast<int>(FindOpenTabElements(session, tab_container).size());
-    hit_result.tab_to_close =
-        FindTabToClose(*session, tab_container, tab_element);
-  }
-  hit_result.on_close_button =
-      need_close_button && IsOnTabCloseButton(*session, tab_element, pt);
-  return hit_result;
+  return strip;
 }
 
 // Ancestors of a tab container are all browser chrome, so this climb never
@@ -1320,11 +1232,9 @@ ComPtr<IUIAutomationElement> FindOmnibox(const UiaSession& session,
 // `IRawElementProviderHwndOverride` upstream to fix this in UIA itself.
 
 // Querying the tab container from the root window via `ElementFromHandle`
-// sidesteps HWND routing; the per-tab `PtInRect` inside `BuildTabHitResult`
-// still rejects clicks that miss every tab.
-std::optional<TabHitResult> FindTabHitResult(POINT pt,
-                                             bool need_count,
-                                             bool need_close_button) {
+// sidesteps HWND routing; the per-tab `PtInRect` still rejects clicks that miss
+// every tab.
+std::optional<TabHit> FindTabAt(POINT pt) {
   UiaSession* session = GetUiaSession();
   if (!session) {
     return std::nullopt;
@@ -1347,18 +1257,35 @@ std::optional<TabHitResult> FindTabHitResult(POINT pt,
     return std::nullopt;
   }
 
-  return BuildTabHitResult(session, ui->container, pt, need_count,
-                           need_close_button);
+  const auto tab =
+      FindFirstInArray(FindTabElements(*session, ui->container),
+                       [pt](const ComPtr<IUIAutomationElement>& element) {
+                         return ContainsPoint(element, pt);
+                       });
+  if (!tab) {
+    return std::nullopt;
+  }
+  return TabHit{.element = tab,
+                .id = GetTabId(tab),
+                .on_close_button = IsOnTabCloseButton(*session, tab, pt)};
 }
 
-bool SelectTab(const TabHitResult& hit_result) {
-  if (!hit_result.tab) {
-    return false;
+TabClose WhatCloses(HWND hwnd, const TabId& tab) {
+  UiaSession* session = GetUiaSession();
+  RECT region_rect;
+  TabUiCache* ui =
+      session ? GetValidatedTabUi(session, hwnd, &region_rect) : nullptr;
+  if (!ui) {
+    return {};
   }
+  return session->closing_tabs.WhatCloses(ReadTabStrip(*session, ui->container),
+                                          tab, GetTickCount64());
+}
 
+bool SelectTab(const TabHit& hit) {
   ComPtr<IUnknown> pattern;
-  HRESULT hr = hit_result.tab->GetCurrentPattern(
-      UIA_SelectionItemPatternId, pattern.ReleaseAndGetAddressOf());
+  HRESULT hr = hit.element->GetCurrentPattern(UIA_SelectionItemPatternId,
+                                              pattern.ReleaseAndGetAddressOf());
   if (FAILED(hr) || !pattern) {
     DebugLog(L"UIA: tab selection item pattern unavailable");
     return false;
@@ -1422,20 +1349,19 @@ std::optional<OpenTabs> FindOpenTabs(HWND hwnd) {
     return std::nullopt;
   }
 
-  std::vector<ComPtr<IUIAutomationElement>> tabs =
-      FindOpenTabElements(session, ui->container);
+  std::vector<Tab> tabs = session->closing_tabs.Open(
+      ReadTabStrip(*session, ui->container), GetTickCount64());
   OpenTabs open_tabs{.count = static_cast<int>(tabs.size())};
-  std::erase_if(tabs, std::not_fn(IsSelected));
+  std::erase_if(tabs, [](const Tab& tab) { return !tab.selected; });
   if (tabs.size() == 1) {
-    open_tabs.selected = tabs.front();
+    open_tabs.selected = tabs.front().id;
   }
   return open_tabs;
 }
 
-void NoteClosingTab(const ComPtr<IUIAutomationElement>& tab) {
-  UiaSession* session = GetUiaSession();
-  if (session && tab) {
-    session->closing_tabs.push_back({tab, GetTickCount64()});
+void NoteClosingTab(const TabId& tab) {
+  if (UiaSession* session = GetUiaSession()) {
+    session->closing_tabs.Add(tab, GetTickCount64());
   }
 }
 

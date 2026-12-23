@@ -5,6 +5,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <vector>
 
@@ -329,6 +330,43 @@ TEST_F(TabsTest, MiddleClickReleasedOnAnotherTabClosesNone) {
   Press({VK_CONTROL}, 'W');
   ASSERT_TRUE(PagesBecome({"One"}));
   EXPECT_TRUE(PagesStay({"One"}));
+}
+
+TEST_F(TabsTest, RightClickReleasedOnAnotherTabClosesNone) {
+  Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two"});
+  const POINT one = TabPoint(L"One");
+  ButtonDown(TabPoint(L"Two"), Button::kRight);
+  ButtonUp(one, Button::kRight);
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// The tab under the release is where the pressed one was. Chrome++ once took it
+// for closed, and the next Ctrl+W replaced the other two.
+TEST_F(TabsTest, MiddleClickWhileTheTabsSlideClosesNone) {
+  Start(L"", {L"One", L"Two", L"Three"});
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  const POINT two = TabPoint(L"Two");
+  const std::string targets = devtools_->Call("Target.getTargets");
+  const size_t id =
+      targets.rfind(R"("targetId")", targets.find(R"("title":"One")"));
+  ASSERT_NE(id, std::string::npos);
+  ButtonDown(two, Button::kMiddle);
+  devtools_->Call(
+      "Target.closeTarget",
+      "{\"targetId\":\"" +
+          JsonString(std::string_view(targets).substr(id), "targetId") + "\"}");
+  ASSERT_TRUE(PagesBecome({"Three", "Two"}));
+  ASSERT_TRUE(WaitUntil([&] {
+    const std::optional<Tab> three = ui_.FindTab(window_, L"Three");
+    return three && ::PtInRect(&three->rect, two);
+  }));
+  ButtonUp(two, Button::kMiddle);
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(PagesBecome({"Three"}));
+  EXPECT_TRUE(PagesStay({"Three"}));
 }
 
 TEST_F(TabsTest, KeepsTheLastTabOnQuickMiddleClicks) {
