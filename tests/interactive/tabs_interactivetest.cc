@@ -117,6 +117,24 @@ TEST_F(TabsTest, WheelSwitchesTabs) {
   EXPECT_TRUE(SelectedBecomes(L"Three"));
 }
 
+// Smooth wheels and touchpads turn in small steps. Each once switched a tab.
+TEST_F(TabsTest, WheelSwitchesATabPerNotch) {
+  Start(L"", {L"One", L"Two", L"Three", L"Four", L"Five"});
+  const POINT tab = TabPoint(L"Two");
+  for (int i = 0; i < 8; ++i) {
+    TurnWheel(tab, WHEEL_DELTA / 4);
+  }
+  EXPECT_TRUE(SelectedBecomes(L"Three"));
+  std::this_thread::sleep_for(500ms);
+  EXPECT_TRUE(Selected().starts_with(L"Three"));
+  // What is left of a notch doesn't count towards a later turn.
+  TurnWheel(tab, WHEEL_DELTA * 3 / 4);
+  std::this_thread::sleep_for(1500ms);
+  TurnWheel(tab, WHEEL_DELTA / 4);
+  std::this_thread::sleep_for(500ms);
+  EXPECT_TRUE(Selected().starts_with(L"Three"));
+}
+
 // Regression: #108
 TEST_F(TabsTest, WheelWithTheRightButtonSwitchesTabsWithoutAMenu) {
   Start(L"", {L"One", L"Two", L"Three"});
@@ -127,6 +145,15 @@ TEST_F(TabsTest, WheelWithTheRightButtonSwitchesTabsWithoutAMenu) {
   EXPECT_TRUE(SelectedBecomes(L"Two"));
   std::this_thread::sleep_for(500ms);
   EXPECT_FALSE(ui_.MenuOpen(pid_, window_));
+}
+
+TEST_F(TabsTest, PartOfAWheelNotchLeavesTheMenuOfTheRightButton) {
+  Start(L"", {L"One", L"Two"});
+  const POINT page = PagePoint();
+  ButtonDown(page, Button::kRight);
+  TurnWheel(page, WHEEL_DELTA / 4);
+  ButtonUp(page, Button::kRight);
+  EXPECT_TRUE(WaitUntil([&] { return ui_.MenuOpen(pid_, window_); }));
 }
 
 TEST_F(TabsTest, HoverSelectsATab) {

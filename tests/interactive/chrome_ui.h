@@ -72,6 +72,8 @@ void DoubleClick(POINT point);
 void ClickMovingTo(POINT point, POINT next);
 // Positive notches turn the wheel away from the user.
 void Wheel(POINT point, int notches);
+// The same in units of a `WHEEL_DELTA`th of a notch.
+void TurnWheel(POINT point, int delta);
 void KeyDown(WORD vk);
 void KeyUp(WORD vk);
 void Press(WORD vk);

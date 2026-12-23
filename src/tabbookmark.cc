@@ -35,6 +35,9 @@ std::optional<POINT> last_hover_move_point;
 // reverting the switch the user just made. Cleared once the cursor travels
 // beyond the jitter threshold.
 std::optional<POINT> wheel_switch_point;
+// Whether the wheel switched tabs with the right button held, whose release
+// then opens no menu.
+bool wheel_tab_ing_with_rbutton = false;
 
 // Whether closing the tab under the cursor would close the window.
 bool ClosesLastTab(const TabHitResult& hit) {
@@ -99,6 +102,26 @@ bool IsNewWheelOutcome(std::wstring_view outcome) {
   last_ticks = now;
   last_outcome = outcome;
   return is_new;
+}
+
+// Smooth wheels and touchpads send one turn in many small steps. Returns how
+// many whole notches `delta` completes, positive away from the person.
+// (`BrowserRootView::OnMouseWheel` in
+// chrome/browser/ui/views/frame/browser_root_view.cc)
+int TakeWheelNotches(int delta) {
+  // Chrome forgets the rest of a notch when the mouse leaves instead.
+  constexpr ULONGLONG kMaxPauseMs = 1000;
+  static int turned = 0;
+  static ULONGLONG last_ticks = 0;
+  const ULONGLONG now = GetTickCount64();
+  if ((turned > 0) != (delta > 0) || now - last_ticks > kMaxPauseMs) {
+    turned = 0;
+  }
+  last_ticks = now;
+  turned += delta;
+  const int notches = turned / WHEEL_DELTA;
+  turned %= WHEEL_DELTA;
+  return notches;
 }
 
 bool IsAnyMouseButtonPressed() {
@@ -256,13 +279,20 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
 
   auto switch_tabs = [&](std::wstring_view where) {
     hwnd = GetTopWnd(hwnd);
-    if (delta > 0) {
-      ExecuteCommand(IDC_SELECT_PREVIOUS_TAB, hwnd);
-    } else {
-      ExecuteCommand(IDC_SELECT_NEXT_TAB, hwnd);
+    const int notches = TakeWheelNotches(delta);
+    for (int i = 0; i < std::abs(notches); ++i) {
+      ExecuteCommand(
+          notches > 0 ? IDC_SELECT_PREVIOUS_TAB : IDC_SELECT_NEXT_TAB, hwnd);
     }
-    const std::wstring_view direction = delta > 0 ? L"previous" : L"next";
-    if (IsDebugLogEnabled() &&
+    if (notches != 0) {
+      // Suspend hover re-arm until real cursor movement (see
+      // `wheel_switch_point`).
+      wheel_switch_point = pmouse->pt;
+      // Only a switch with the right button held keeps its menu closed (#198).
+      wheel_tab_ing_with_rbutton = IsKeyPressed(VK_RBUTTON);
+    }
+    const std::wstring_view direction = notches > 0 ? L"previous" : L"next";
+    if (notches != 0 && IsDebugLogEnabled() &&
         IsNewWheelOutcome(std::wstring(where) + std::wstring(direction))) {
       DebugLog(L"Wheel at {} {}: {} tab", PointText(pmouse->pt), where,
                direction);
@@ -469,7 +499,6 @@ bool HandleBookmark(const MOUSEHOOKSTRUCT* pmouse) {
 bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
   PMOUSEHOOKSTRUCT pmouse = reinterpret_cast<PMOUSEHOOKSTRUCT>(lParam);
 
-  static bool wheel_tab_ing_with_rbutton = false;
   // Set when a tab-closing handler succeeds. While active, subsequent messages
   // in the same click sequence are swallowed to prevent Windows' consecutive
   // DBLCLK messages from closing extra tabs or crashing vertical tabs.
@@ -559,17 +588,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       // An explicit wheel switch inside the dwell window must not be
       // overridden by the pending hover activation.
       CancelHoverTabTimer();
-      if (HandleMouseWheel(lParam, pmouse)) {
-        // Suspend hover re-arm until real cursor movement (see
-        // `wheel_switch_point`).
-        wheel_switch_point = pmouse->pt;
-        // Mark it true only when a tab switch is performed via mouse wheel with
-        // right button pressed. Otherwise, normal mouse wheel to switch tabs
-        // will swallow irrelevant RBUTTONUP events, causing #198.
-        wheel_tab_ing_with_rbutton = IsKeyPressed(VK_RBUTTON);
-        return true;
-      }
-      return false;
+      return HandleMouseWheel(lParam, pmouse);
     case WM_LBUTTONDBLCLK:
       if (closing_tab_by_dblclk) {
         // Windows generates consecutive WM_LBUTTONDBLCLK for rapid clicks

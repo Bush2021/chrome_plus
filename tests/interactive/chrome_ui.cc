@@ -442,8 +442,12 @@ void DoubleClick(POINT point) {
 }
 
 void Wheel(POINT point, int notches) {
+  TurnWheel(point, notches * WHEEL_DELTA);
+}
+
+void TurnWheel(POINT point, int delta) {
   MoveTo(point);
-  Send({MouseInput(MOUSEEVENTF_WHEEL, notches * WHEEL_DELTA)});
+  Send({MouseInput(MOUSEEVENTF_WHEEL, delta)});
 }
 
 void KeyDown(WORD vk) {
