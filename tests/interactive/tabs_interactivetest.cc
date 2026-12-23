@@ -437,6 +437,27 @@ TEST_F(TabsTest, GesturesFollowTheTabsToTheSideAndBack) {
   EXPECT_TRUE(PagesBecome({"Five"}));
 }
 
+// Chrome++ once didn't see pinned vertical tabs, and Ctrl+W on one closed the
+// tab beside it.
+TEST_F(TabsTest, PinnedVerticalTabsCount) {
+  Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
+  Command(kPinTab);
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  // The pinned tab is the first.
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(PagesBecome({"Three", "Two"}));
+  Click(PinnedTabPoint(L"Three"));
+  ASSERT_TRUE(SelectedBecomes(L"Three"));
+  // Chrome wants the keys twice for a pinned tab.
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(PagesStay({"Three", "Two"}));
+  Click(PinnedTabPoint(L"Three"), Button::kRight);
+  EXPECT_TRUE(PagesBecome({"Two"}));
+}
+
 // Regression: #157
 // Regression: #187
 // Regression: 499809b fix: fix cold tab UI lookup while find-in-page bar is

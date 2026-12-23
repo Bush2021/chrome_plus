@@ -38,7 +38,7 @@ class ScopedVariant {
 struct CachedClassConditions {
   ComPtr<IUIAutomationCondition> tab_strip_drag_context;
   ComPtr<IUIAutomationCondition> horizontal_tab_container;
-  ComPtr<IUIAutomationCondition> unpinned_tab_container_view;
+  ComPtr<IUIAutomationCondition> tab_strip_view;
   ComPtr<IUIAutomationCondition> tab;
   ComPtr<IUIAutomationCondition> tab_view;
   ComPtr<IUIAutomationCondition> tab_close_button;
@@ -51,9 +51,8 @@ enum class TabContainerKind {
   kHorizontal,
   // Chrome 151 rebuilt the vertical strip on the unified TabCollectionNode
   // system (chrome/browser/ui/views/tabs/common/tab_strip_view.h): the
-  // container is `UnpinnedTabContainerView` and tabs are `TabView`. The
-  // horizontal strip moves to the same classes once
-  // `tabs::kTabStripUnification` ships enabled.
+  // container is `TabStripView` and tabs are `TabView`. The horizontal strip
+  // moves to the same classes once `tabs::kTabStripUnification` ships enabled.
   kUnified,
 };
 
@@ -159,8 +158,8 @@ bool InitializeClassConditions(UiaSession* session) {
   return CreateClassCondition(session->automation,
                               L"TabStrip::TabDragContextImpl",
                               &conditions.tab_strip_drag_context) &&
-         CreateClassCondition(session->automation, L"UnpinnedTabContainerView",
-                              &conditions.unpinned_tab_container_view) &&
+         CreateClassCondition(session->automation, L"TabStripView",
+                              &conditions.tab_strip_view) &&
          CreateClassCondition(session->automation, L"Tab", &conditions.tab) &&
          CreateClassCondition(session->automation, L"TabView",
                               &conditions.tab_view) &&
@@ -652,13 +651,12 @@ std::optional<TabContainer> FindTabContainerInRegion(
   if (vertical) {
     // The vertical strip is the unified TabCollectionNode system: the subtree
     // is `TabStripView ▸ ScrollView ▸ Viewport ▸ UnpinnedTabContainerView ▸
-    // TabView`. Anchoring on the unpinned container keeps pinned tabs (a
-    // sibling `PinnedTabContainerView`) out of hit-testing and counts.
+    // TabView`, and pinned tabs are in a `PinnedTabContainerView` beside it.
     // The scoped `FindFirst` also matters functionally: Chromium materializes
     // this subtree lazily, and tree-walker navigation below `TabStripView`
     // returns no children until a scoped Find query has touched it.
     if (const auto container = FindFirstDescendantByClass(
-            region, session.class_conditions.unpinned_tab_container_view)) {
+            region, session.class_conditions.tab_strip_view)) {
       return TabContainer{container, TabContainerKind::kUnified};
     }
     return std::nullopt;
@@ -837,12 +835,11 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
     // browser windows.
     if (const auto container = FindShallowDescendantByClasses(
             session->raw_view_walker.Get(), window_element,
-            {L"TabContainer", L"TabContainerImpl", L"UnpinnedTabContainerView"},
+            {L"TabContainer", L"TabContainerImpl", L"TabStripView"},
             /*max_visited=*/512)) {
-      const TabContainerKind kind =
-          HasClassName(container, {L"UnpinnedTabContainerView"})
-              ? TabContainerKind::kUnified
-              : TabContainerKind::kHorizontal;
+      const TabContainerKind kind = HasClassName(container, {L"TabStripView"})
+                                        ? TabContainerKind::kUnified
+                                        : TabContainerKind::kHorizontal;
       cache.container = TabContainer{container, kind};
       LogResolvedTabUi(hwnd, cache, L" (fullscreen)");
       return &cache;

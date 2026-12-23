@@ -216,6 +216,12 @@ POINT InteractiveTest::TabPoint(std::wstring_view title) const {
   return tab ? Center(tab->rect) : POINT{};
 }
 
+POINT InteractiveTest::PinnedTabPoint(std::wstring_view title) const {
+  const std::optional<Tab> tab = ui_.FindTab(window_, title);
+  EXPECT_TRUE(tab) << Narrow(title);
+  return tab ? Center(tab->rect) : POINT{};
+}
+
 POINT InteractiveTest::CloseButtonPoint(std::wstring_view title) const {
   const POINT tab = TabPoint(title);
   const std::optional<Tab> found = ui_.FindTab(window_, title);

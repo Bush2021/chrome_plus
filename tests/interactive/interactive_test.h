@@ -17,6 +17,7 @@ using Titles = std::vector<std::string>;
 
 // chrome/app/chrome_command_ids.h
 inline constexpr int kToggleVerticalTabs = 34058;
+inline constexpr int kPinTab = 35013;
 inline constexpr int kGroupTab = 35014;
 
 std::string Narrow(std::wstring_view text);
@@ -65,6 +66,8 @@ class InteractiveTest : public ChromeTest {
   POINT PagePoint() const;
   POINT TabPoint(std::wstring_view title) const;
   POINT CloseButtonPoint(std::wstring_view title) const;
+  // Pinned tabs are smaller than the others.
+  POINT PinnedTabPoint(std::wstring_view title) const;
 
   // The titles of the open tabs, sorted.
   Titles Pages();
