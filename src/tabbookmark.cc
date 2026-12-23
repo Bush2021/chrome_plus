@@ -9,14 +9,13 @@
 #include <utility>
 
 #include "config.h"
+#include "hovertab.h"
 #include "inputhook.h"
 #include "tabstrip.h"
 #include "uia.h"
 #include "utils.h"
 
 namespace {
-
-constexpr UINT kDefaultDpi = 96;
 
 // Why Chrome doesn't get the rest of a press.
 constexpr std::wstring_view kAfterClose = L"the tab close";
@@ -45,24 +44,6 @@ Press right_press;
 // when the first was on the new-tab button and the second on a tab that moved
 // under the cursor (#280).
 bool double_click_began_on_tab = false;
-
-constexpr UINT_PTR kHoverTabTimerId = 0x68764254;  // 'hvBT'
-// Non-null while a dwell timer is armed on that top-level window.
-HWND hover_tab_root = nullptr;
-// Screen position of the last WM_MOUSEMOVE handled by HandleHoverTab.
-// Windows posts a synthetic same-position WM_MOUSEMOVE to the window under
-// the cursor whenever the HWND arrangement beneath it may have changed
-// (https://devblogs.microsoft.com/oldnewthing/20031001-00/?p=42343), and a
-// tab switch does exactly that by showing/hiding
-// `Chrome_RenderWidgetHostHWND`. Chromium drops such moves too, see
-// `HWNDMessageHandler::OnMouseRange` in ui/views/win/hwnd_message_handler.cc.
-std::optional<POINT> last_hover_move_point;
-// Anchor of the last wheel-driven tab switch. While set, hover activation is
-// suspended: rolling the wheel nudges the cursor a pixel or two, which would
-// otherwise re-arm the dwell and select the tab still under the cursor,
-// reverting the switch the user just made. Cleared once the cursor travels
-// beyond the jitter threshold.
-std::optional<POINT> wheel_switch_point;
 
 // Looks for the tab only when `needs_tab`, so that other clicks don't pay for
 // the search.
@@ -177,149 +158,6 @@ int TakeWheelNotches(int delta) {
   return notches;
 }
 
-bool IsAnyMouseButtonPressed() {
-  return IsKeyPressed(VK_LBUTTON) || IsKeyPressed(VK_RBUTTON) ||
-         IsKeyPressed(VK_MBUTTON);
-}
-
-// https://github.com/Bush2021/chrome_plus/issues/226
-UINT GetWindowDpiSafe(HWND hwnd) {
-  // `GetDpiForWindow` requires Windows 10, version 1607 or later.
-  const HMODULE user32 = GetModuleHandleW(L"user32.dll");
-  if (!user32) {
-    return kDefaultDpi;
-  }
-  using GetDpiForWindowFn = UINT(WINAPI*)(HWND);
-  const auto fn = reinterpret_cast<GetDpiForWindowFn>(
-      GetProcAddress(user32, "GetDpiForWindow"));
-  if (!fn) {
-    return kDefaultDpi;
-  }
-  const UINT dpi = fn(hwnd);
-  return dpi ? dpi : kDefaultDpi;
-}
-
-void CancelHoverTabTimer() {
-  if (!hover_tab_root) {
-    return;
-  }
-  KillTimer(hover_tab_root, kHoverTabTimerId);
-  hover_tab_root = nullptr;
-}
-
-void CALLBACK HoverTabTimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
-  // SetTimer is periodic, not one-shot; kill it immediately so a dwell only
-  // ever fires once, before any of the checks below can early-return.
-  KillTimer(hwnd, event_id);
-  // KillTimer does not flush a WM_TIMER already generated, so a stale fire
-  // for a previously canceled window may still land here; do not clobber the
-  // bookkeeping of a timer since armed on another window.
-  if (hover_tab_root == hwnd) {
-    hover_tab_root = nullptr;
-  }
-
-  // A stale fire may also land after a wheel switch already canceled the
-  // timer; hover stays suspended until real cursor movement, so activating
-  // here would revert the switch.
-  if (wheel_switch_point) {
-    return;
-  }
-
-  // The timer firing only proves the mouse went quiet; the window, cursor,
-  // and capture state must all be re-checked here since they may have
-  // changed since the timer was armed.
-  if (IsAnyMouseButtonPressed() || GetCapture() != nullptr) {
-    return;
-  }
-
-  POINT pt;
-  if (!GetCursorPos(&pt)) {
-    return;
-  }
-
-  if (GetChromeRootWindowAt(pt) != hwnd) {
-    return;
-  }
-
-  if (GetForegroundWindow() != hwnd) {
-    if (IsDebugLogEnabled() && IsOnTabBar(pt)) {
-      DebugLog(L"Hover at {}: the window isn't in the foreground",
-               PointText(pt));
-    }
-    return;
-  }
-
-  const auto hit = FindTabAt(pt);
-  if (!hit || hit->on_close_button) {
-    return;
-  }
-
-  if (SelectTab(*hit)) {
-    DebugLog(L"Hover at {}: switched to the tab", PointText(pt));
-  }
-}
-
-void HandleHoverTab(const MOUSEHOOKSTRUCT* pmouse) {
-  if (!config.IsHoverTab()) {
-    return;
-  }
-
-  // A same-position move is synthetic (see `last_hover_move_point`), not
-  // hover intent; leave any pending dwell untouched.
-  if (last_hover_move_point && last_hover_move_point->x == pmouse->pt.x &&
-      last_hover_move_point->y == pmouse->pt.y) {
-    return;
-  }
-  last_hover_move_point = pmouse->pt;
-
-  if (wheel_switch_point) {
-    // Scale by DPI the same way as the drag threshold in `HandleDrag`.
-    constexpr UINT kWheelJitterThreshold = 8;
-    const UINT dx = std::abs(pmouse->pt.x - wheel_switch_point->x);
-    const UINT dy = std::abs(pmouse->pt.y - wheel_switch_point->y);
-    const UINT dpi = GetWindowDpiSafe(pmouse->hwnd);
-    const UINT threshold = MulDiv(kWheelJitterThreshold, dpi, kDefaultDpi);
-    if (dx <= threshold && dy <= threshold) {
-      return;
-    }
-    wheel_switch_point.reset();
-  }
-
-  if (IsAnyMouseButtonPressed() || GetCapture() != nullptr) {
-    CancelHoverTabTimer();
-    return;
-  }
-
-  // Moves over web content target the Chrome_RenderWidgetHostHWND child, so
-  // this class gate keeps the hot path off the page area entirely with no
-  // UIA involvement; tab-strip moves target the Chrome_WidgetWin_* frame
-  // itself.
-  if (!IsChromeWindow(pmouse->hwnd)) {
-    CancelHoverTabTimer();
-    return;
-  }
-
-  const HWND root = GetAncestor(pmouse->hwnd, GA_ROOT);
-  if (!root) {
-    CancelHoverTabTimer();
-    return;
-  }
-
-  if (root != hover_tab_root) {
-    CancelHoverTabTimer();
-  }
-
-  // Re-issuing SetTimer with the same hwnd/id restarts the countdown, which
-  // is exactly the stationary-dwell semantics: any movement resets the
-  // clock. A zero delay is clamped by the system to USER_TIMER_MINIMUM.
-  if (SetTimer(root, kHoverTabTimerId, config.GetHoverTabDelay(),
-               HoverTabTimerProc)) {
-    hover_tab_root = root;
-  } else {
-    hover_tab_root = nullptr;
-  }
-}
-
 // Use the mouse wheel to switch tabs
 bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
   if (!config.IsWheelTab() && !config.IsWheelTabWhenPressRightButton()) {
@@ -336,9 +174,7 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
           notches > 0 ? IDC_SELECT_PREVIOUS_TAB : IDC_SELECT_NEXT_TAB, hwnd);
     }
     if (notches != 0) {
-      // Suspend hover re-arm until real cursor movement (see
-      // `wheel_switch_point`).
-      wheel_switch_point = pmouse->pt;
+      SuspendHover(pmouse->pt);
       // Only a switch with the right button held keeps its menu closed (#198).
       if (IsKeyPressed(VK_RBUTTON)) {
         right_press.done = kAfterWheel;
@@ -474,28 +310,15 @@ bool HandleCloseButton(const Press& press, POINT pt) {
   return false;
 }
 
-// Check if mouse movement is a drag operation.
-// Since `MouseProc` hook doesn't handle any drag-related events,
-// this detection can return early to avoid interference.
-bool HandleDrag(const Press& press, const MOUSEHOOKSTRUCT* pmouse) {
-  // https://source.chromium.org/chromium/chromium/src/+/main:ui/views/view.cc;l=127;drc=f67ec84a19893049f899352c79fa990872da2ff7
-  constexpr UINT kDragThreshold = 8;
-  const UINT dx = std::abs(pmouse->pt.x - press.point.x);
-  const UINT dy = std::abs(pmouse->pt.y - press.point.y);
-  if (dx <= kDragThreshold && dy <= kDragThreshold) {
+// Whether the release ends a drag, which is none of the click gestures.
+bool HandleDrag(const Press& press, POINT pt) {
+  if (!IsPastDragDistance(press.point, pt, WindowFromPoint(pt))) {
     return false;
   }
-
-  const UINT dpi = GetWindowDpiSafe(WindowFromPoint(pmouse->pt));
-  // We scale it manually since `GetSystemMetricsForDpi` does not work for some
-  // reason, see https://github.com/AvaloniaUI/Avalonia/issues/12112
-  const UINT threshold = MulDiv(kDragThreshold, dpi, kDefaultDpi);
-  const bool is_drag = (dx > threshold || dy > threshold);
-  if (is_drag && config.GetBookmarkNewTabMode() != 0) {
-    LogPassedBookmark(pmouse->pt, L"a drag of " + std::to_wstring(dx) + L"," +
-                                      std::to_wstring(dy) + L" px");
+  if (config.GetBookmarkNewTabMode() != 0) {
+    LogPassedBookmark(pt, L"a drag from " + PointText(press.point));
   }
-  return is_drag;
+  return true;
 }
 
 // Open bookmarks in a new tab.
@@ -544,22 +367,22 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
 
   switch (wParam) {
     case WM_MOUSEMOVE:
-      HandleHoverTab(pmouse);
+      OnHoverMove(*pmouse);
       return false;
     case WM_MOUSEWHEEL:
       // An explicit wheel switch inside the dwell window must not be
       // overridden by the pending hover activation.
-      CancelHoverTabTimer();
+      CancelHover();
       return HandleMouseWheel(lParam, pmouse);
 
     case WM_LBUTTONDOWN:
-      CancelHoverTabTimer();
+      CancelHover();
       left_press = PressAt(pt, needs_tab);
       double_click_began_on_tab =
           !left_press.tab.empty() && !left_press.on_close_button;
       return false;
     case WM_NCLBUTTONDOWN:
-      CancelHoverTabTimer();
+      CancelHover();
       left_press = {.point = pt};
       double_click_began_on_tab = false;
       return false;
@@ -578,7 +401,7 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       if (!left_press.done.empty()) {
         return Swallow(L"WM_LBUTTONUP", pt, left_press.done);
       }
-      if (HandleDrag(left_press, pmouse)) {
+      if (HandleDrag(left_press, pt)) {
         return false;
       }
       if (HandleBookmark(pmouse)) {
@@ -601,11 +424,11 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       }
       [[fallthrough]];
     case WM_MBUTTONDOWN:
-      CancelHoverTabTimer();
+      CancelHover();
       middle_press = PressAt(pt, needs_tab);
       return false;
     case WM_NCMBUTTONDOWN:
-      CancelHoverTabTimer();
+      CancelHover();
       middle_press = {.point = pt};
       return false;
     case WM_MBUTTONUP:
@@ -624,11 +447,11 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       }
       [[fallthrough]];
     case WM_RBUTTONDOWN:
-      CancelHoverTabTimer();
+      CancelHover();
       right_press = PressAt(pt, config.IsRightClickClose());
       return false;
     case WM_NCRBUTTONDOWN:
-      CancelHoverTabTimer();
+      CancelHover();
       right_press = {.point = pt};
       return false;
     case WM_RBUTTONUP:
@@ -736,7 +559,7 @@ bool TabBookmarkKeyboardHandler(WPARAM wParam, LPARAM lParam) {
 
   // Keyboard tab switching or typing during the dwell window supersedes
   // hover intent.
-  CancelHoverTabTimer();
+  CancelHover();
 
   return HandleKeepTab(wParam, lParam) || HandleOpenUrlNewTab(wParam, lParam);
 }

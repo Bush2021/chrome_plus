@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <vector>
 
 #include "utils.h"
@@ -53,6 +54,16 @@ bool IsRepeat(WPARAM vk, LPARAM lParam) {
     last_vk = 0;
   }
   return held || (flags & KF_REPEAT);
+}
+
+constexpr int kDefaultDpi = 96;
+
+// `GetDpiForWindow` requires Windows 10, version 1607 (#226).
+int GetWindowDpi(HWND hwnd) {
+  const auto get_dpi = reinterpret_cast<UINT(WINAPI*)(HWND)>(
+      ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetDpiForWindow"));
+  const UINT dpi = get_dpi ? get_dpi(hwnd) : 0;
+  return dpi ? static_cast<int>(dpi) : kDefaultDpi;
 }
 
 HHOOK keyboard_hook = nullptr;
@@ -108,6 +119,19 @@ void RegisterMouseHandler(MouseHandler handler, HandlerPriority priority) {
 
 bool IsKeyPressed(int vk) {
   return vk && (::GetKeyState(vk) & 0x8000) != 0;
+}
+
+bool IsPastDragDistance(POINT from, POINT to, HWND hwnd) {
+  // https://source.chromium.org/chromium/chromium/src/+/main:ui/views/view.cc;l=127;drc=f67ec84a19893049f899352c79fa990872da2ff7
+  constexpr int kDragThreshold = 8;
+  const int distance =
+      std::max<int>(std::abs(to.x - from.x), std::abs(to.y - from.y));
+  if (distance <= kDragThreshold) {
+    return false;
+  }
+  // `GetSystemMetricsForDpi` doesn't work here for some reason.
+  // https://github.com/AvaloniaUI/Avalonia/issues/12112
+  return distance > MulDiv(kDragThreshold, GetWindowDpi(hwnd), kDefaultDpi);
 }
 
 void InstallInputHooks() {

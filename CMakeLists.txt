@@ -131,6 +131,7 @@ add_library(chrome_plus SHARED
   src/green.cc
   src/hijack.cc
   src/hotkey.cc
+  src/hovertab.cc
   src/inputhook.cc
   src/keymapping.cc
   src/localepak.cc
