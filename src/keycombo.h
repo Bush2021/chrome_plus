@@ -3,14 +3,18 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string_view>
 
-// Parse hotkey string like "Ctrl+Shift+A" into MAKELPARAM(modifiers, vk)
-// Supports modifiers: shift, ctrl/control, alt, win
-// Supports keys: F1-F24, A-Z, 0-9, arrow keys, special keys (esc, tab, etc.)
-// Returns: LOWORD = modifiers, HIWORD = virtual key code, or 0 when a part of
-// `keys` is neither
-// no_repeat: if true, adds MOD_NOREPEAT flag (default for `RegisterHotKey`)
-UINT ParseHotkeys(std::wstring_view keys, bool no_repeat = true);
+struct KeyCombo {
+  UINT vk = 0;
+  // `MOD_SHIFT`, `MOD_CONTROL`, `MOD_ALT` and `MOD_WIN`.
+  UINT modifiers = 0;
+};
+
+// Reads text such as "Ctrl+Shift+A": modifiers and F1 to F24, a letter, digit
+// or symbol, or a named key such as "PgUp" or "→". Returns nothing when a part
+// is none of these or the key is missing.
+std::optional<KeyCombo> ParseKeyCombo(std::wstring_view text);
 
 #endif  // CHROME_PLUS_SRC_KEYCOMBO_H_

@@ -218,10 +218,13 @@ set_property(TARGET gtest gtest_main PROPERTY COMPILE_OPTIONS "")
 
 add_executable(chrome_plus_tests EXCLUDE_FROM_ALL
   src/command_line.cc
+  src/keycombo.cc
   src/localepak.cc
   src/tabstrip.cc
+  src/utils.cc
   tests/appid_test.cc
   tests/command_line_test.cc
+  tests/keycombo_test.cc
   tests/localepak_test.cc
   tests/tabstrip_test.cc
 )

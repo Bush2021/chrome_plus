@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -19,22 +20,16 @@
 namespace {
 
 struct KeyMapping {
-  UINT source_vk;
-  UINT source_modifiers;
-  UINT target_vk;
-  UINT target_modifiers;
-  int target_command;
+  KeyCombo source;
+  KeyCombo target;
+  // Set when the mapping runs a Chrome command instead of pressing `target`.
+  int target_command = 0;
   // The ini entry, for the debug log.
   const IniEntry* entry;
 };
 
-struct TranslateKey {
-  UINT vk = 0;
-  UINT modifiers = 0;
-};
-
 std::vector<KeyMapping> key_mappings;
-TranslateKey translate_key;
+KeyCombo translate_key;
 
 // Target key-downs that `SendMappedKey` injected and the hook has not seen
 // yet, per virtual key. Matching them against the mappings again would chain
@@ -130,9 +125,9 @@ void SendMappedKey(const KeyMapping& mapping) {
   // state later, so querying it after injection races the raw input thread.
   // https://devblogs.microsoft.com/oldnewthing/20140213-00/?p=1773
   const std::vector<WORD> to_release =
-      GetHeldKeys(mapping.source_modifiers & ~mapping.target_modifiers);
+      GetHeldKeys(mapping.source.modifiers & ~mapping.target.modifiers);
   const std::vector<WORD> to_press =
-      GetLeftKeys(mapping.target_modifiers & ~mapping.source_modifiers);
+      GetLeftKeys(mapping.target.modifiers & ~mapping.source.modifiers);
 
   SendModifiers(to_release, true);
   SendModifiers(to_press, false);
@@ -141,20 +136,20 @@ void SendMappedKey(const KeyMapping& mapping) {
   {
     INPUT input = {};
     input.type = INPUT_KEYBOARD;
-    input.ki.wVk = static_cast<WORD>(mapping.target_vk);
+    input.ki.wVk = static_cast<WORD>(mapping.target.vk);
     input.ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
     inputs.emplace_back(input);
   }
   {
     INPUT input = {};
     input.type = INPUT_KEYBOARD;
-    input.ki.wVk = static_cast<WORD>(mapping.target_vk);
+    input.ki.wVk = static_cast<WORD>(mapping.target.vk);
     input.ki.dwFlags = KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP;
     inputs.emplace_back(input);
   }
   if (SendInput(static_cast<UINT>(inputs.size()), inputs.data(),
                 sizeof(INPUT)) > 0) {
-    ++pending_injected_downs[mapping.target_vk & 0xFF];
+    ++pending_injected_downs[mapping.target.vk & 0xFF];
   }
 
   // Release modifiers we pressed
@@ -166,7 +161,7 @@ void SendMappedKey(const KeyMapping& mapping) {
 
 void ExecuteMappedCommand(const KeyMapping& mapping) {
   // For commands, we need to release source modifiers temporarily
-  const std::vector<WORD> to_release = GetHeldKeys(mapping.source_modifiers);
+  const std::vector<WORD> to_release = GetHeldKeys(mapping.source.modifiers);
 
   SendModifiers(to_release, true);
   ExecuteCommand(mapping.target_command);
@@ -189,8 +184,8 @@ bool RepeatsWhileHeld(const KeyMapping& mapping) {
     return std::ranges::contains(kRepeatableCommands, mapping.target_command);
   }
   constexpr UINT kOpenOrCloseKeys[] = {'N', 'T', 'W', VK_F4};
-  return !(mapping.target_modifiers & (MOD_CONTROL | MOD_ALT)) ||
-         !std::ranges::contains(kOpenOrCloseKeys, mapping.target_vk);
+  return !(mapping.target.modifiers & (MOD_CONTROL | MOD_ALT)) ||
+         !std::ranges::contains(kOpenOrCloseKeys, mapping.target.vk);
 }
 
 bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
@@ -205,8 +200,8 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
   }
 
   for (const auto& mapping : key_mappings) {
-    if (wParam == mapping.source_vk &&
-        CheckModifiers(mapping.source_modifiers)) {
+    if (wParam == mapping.source.vk &&
+        CheckModifiers(mapping.source.modifiers)) {
       if ((HIWORD(lParam) & KF_REPEAT) && !RepeatsWhileHeld(mapping)) {
         return true;
       }
@@ -251,10 +246,6 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
-  if (translate_key.vk == 0) {
-    return false;
-  }
-
   if (wParam != translate_key.vk || !CheckModifiers(translate_key.modifiers)) {
     return false;
   }
@@ -283,23 +274,17 @@ int ParseCommand(std::wstring_view str) {
 }
 
 void InitKeyMapping() {
-  const auto& mappings = config.keymapping;
-
-  for (const auto& entry : mappings) {
+  for (const IniEntry& entry : config.keymapping) {
     const auto& [source, target] = entry;
-    KeyMapping mapping = {};
-    mapping.entry = &entry;
+    KeyMapping mapping{.entry = &entry};
 
-    // Pass false for no_repeat since we don't need MOD_NOREPEAT in key mappings
-    UINT source_parsed = ParseHotkeys(source, /*no_repeat=*/false);
-    mapping.source_modifiers = LOWORD(source_parsed);
-    mapping.source_vk = HIWORD(source_parsed);
-
-    if (mapping.source_vk == 0) {
+    const std::optional<KeyCombo> source_keys = ParseKeyCombo(source);
+    if (!source_keys) {
       DebugLog(L"Key mapping {}={}: can't read '{}', skipped", source, target,
                source);
       continue;
     }
+    mapping.source = *source_keys;
 
     if (target.starts_with(L"command:")) {
       std::wstring_view command_str = target;
@@ -311,15 +296,13 @@ void InitKeyMapping() {
         continue;
       }
     } else {
-      UINT target_parsed = ParseHotkeys(target, /*no_repeat=*/false);
-      mapping.target_modifiers = LOWORD(target_parsed);
-      mapping.target_vk = HIWORD(target_parsed);
-
-      if (mapping.target_vk == 0) {
+      const std::optional<KeyCombo> target_keys = ParseKeyCombo(target);
+      if (!target_keys) {
         DebugLog(L"Key mapping {}={}: can't read '{}', skipped", source, target,
                  target);
         continue;
       }
+      mapping.target = *target_keys;
     }
 
     key_mappings.emplace_back(mapping);
@@ -331,20 +314,16 @@ void InitKeyMapping() {
 }
 
 void InitTranslateKey() {
-  const auto& translate_key_str = config.translate_key;
-  if (translate_key_str.empty()) {
+  if (config.translate_key.empty()) {
     return;
   }
-
-  UINT parsed = ParseHotkeys(translate_key_str, /*no_repeat=*/false);
-  translate_key.modifiers = LOWORD(parsed);
-  translate_key.vk = HIWORD(parsed);
-
-  if (translate_key.vk == 0) {
-    DebugLog(L"Translate key '{}': can't read it, skipped", translate_key_str);
+  const std::optional<KeyCombo> keys = ParseKeyCombo(config.translate_key);
+  if (!keys) {
+    DebugLog(L"Translate key '{}': can't read it, skipped",
+             config.translate_key);
     return;
   }
-
+  translate_key = *keys;
   RegisterKeyboardHandler(TranslateKeyHandler, HandlerPriority::kHigh);
 }
 

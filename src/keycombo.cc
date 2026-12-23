@@ -115,37 +115,28 @@ std::optional<UINT> ParseCharacterKey(std::wstring_view key) {
 
 }  // namespace
 
-UINT ParseHotkeys(std::wstring_view keys, bool no_repeat) {
-  UINT modifiers = 0;
-  UINT virtual_key = 0;
-
-  for (const auto& part : std::views::split(keys, L'+')) {
+std::optional<KeyCombo> ParseKeyCombo(std::wstring_view text) {
+  KeyCombo combo;
+  for (const auto& part : std::views::split(text, L'+')) {
     const std::wstring_view key =
         TrimSpaces(std::wstring_view(part.begin(), part.end()));
     if (key.empty())
       continue;
-    if (auto mod = FindInKeyMap(key, kModifierKeys)) {
-      modifiers |= *mod;
+    if (const auto modifier = FindInKeyMap(key, kModifierKeys)) {
+      combo.modifiers |= *modifier;
       continue;
     }
-    if (auto vk = FindInKeyMap(key, kSpecialKeys)) {
-      virtual_key = *vk;
-      continue;
-    }
-    if (auto vk = ParseFunctionKey(key)) {
-      virtual_key = *vk;
-      continue;
-    }
-    if (auto vk = ParseCharacterKey(key)) {
-      virtual_key = *vk;
-      continue;
-    }
+    std::optional<UINT> vk = FindInKeyMap(key, kSpecialKeys);
+    if (!vk)
+      vk = ParseFunctionKey(key);
+    if (!vk)
+      vk = ParseCharacterKey(key);
     // Without the part that is misspelled, the rest would be another hotkey.
-    return 0;
+    if (!vk)
+      return std::nullopt;
+    combo.vk = *vk;
   }
-
-  if (no_repeat)
-    modifiers |= MOD_NOREPEAT;
-
-  return MAKELPARAM(modifiers, virtual_key);
+  if (combo.vk == 0)
+    return std::nullopt;
+  return combo;
 }

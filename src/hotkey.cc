@@ -219,46 +219,40 @@ void HideAndShow() {
   is_hide = !is_hide;
 }
 
-void Hotkey(std::wstring_view keys, HotkeyAction action) {
-  if (keys.empty()) {
+void Hotkey(const std::wstring& keys, HotkeyAction action) {
+  const std::optional<KeyCombo> combo = ParseKeyCombo(keys);
+  if (!combo) {
+    DebugLog(L"Boss key '{}': can't read it, skipped", keys);
     return;
-  } else {
-    UINT flag = ParseHotkeys(keys);
-    if (HIWORD(flag) == 0) {
-      DebugLog(L"Boss key '{}': can't read it, skipped", keys);
+  }
+
+  std::thread([combo = *combo, action, keys] {
+    // A process that hands its command line to the running browser would
+    // fail here against that browser's registration.
+    WaitForOwnedUserDataDirId();
+    // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
+    // program holds the combination.
+    if (!RegisterHotKey(nullptr, 0, combo.modifiers | MOD_NOREPEAT, combo.vk)) {
+      DebugLog(L"Boss key '{}': can't register it, error {}", keys,
+               GetLastError());
       return;
     }
 
-    std::thread th([flag, action, keys = std::wstring(keys)]() {
-      // A process that hands its command line to the running browser would
-      // fail here against that browser's registration.
-      WaitForOwnedUserDataDirId();
-      // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
-      // program holds the combination.
-      if (!RegisterHotKey(nullptr, 0, LOWORD(flag), HIWORD(flag))) {
-        DebugLog(L"Boss key '{}': can't register it, error {}", keys,
-                 GetLastError());
-        return;
+    MSG msg;
+    while (GetMessage(&msg, nullptr, 0, 0)) {
+      if (msg.message == WM_HOTKEY) {
+        action();
       }
-
-      MSG msg;
-      while (GetMessage(&msg, nullptr, 0, 0)) {
-        if (msg.message == WM_HOTKEY) {
-          action();
-        }
-        TranslateMessage(&msg);
-        DispatchMessage(&msg);
-      }
-    });
-    th.detach();
-  }
+      TranslateMessage(&msg);
+      DispatchMessage(&msg);
+    }
+  }).detach();
 }
 
 }  // anonymous namespace
 
 void GetHotkey() {
-  const auto& boss_key = config.boss_key;
-  if (!boss_key.empty()) {
-    Hotkey(boss_key, HideAndShow);
+  if (!config.boss_key.empty()) {
+    Hotkey(config.boss_key, HideAndShow);
   }
 }
