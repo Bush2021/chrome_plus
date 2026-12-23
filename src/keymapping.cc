@@ -296,7 +296,7 @@ void InitKeyMapping() {
     mapping.source_vk = HIWORD(source_parsed);
 
     if (mapping.source_vk == 0) {
-      DebugLog(L"Key mapping {}={}: no key in '{}', skipped", source, target,
+      DebugLog(L"Key mapping {}={}: can't read '{}', skipped", source, target,
                source);
       continue;
     }
@@ -316,7 +316,7 @@ void InitKeyMapping() {
       mapping.target_vk = HIWORD(target_parsed);
 
       if (mapping.target_vk == 0) {
-        DebugLog(L"Key mapping {}={}: no key in '{}', skipped", source, target,
+        DebugLog(L"Key mapping {}={}: can't read '{}', skipped", source, target,
                  target);
         continue;
       }
@@ -341,7 +341,7 @@ void InitTranslateKey() {
   translate_key.vk = HIWORD(parsed);
 
   if (translate_key.vk == 0) {
-    DebugLog(L"Translate key '{}': no key in it, skipped", translate_key_str);
+    DebugLog(L"Translate key '{}': can't read it, skipped", translate_key_str);
     return;
   }
 

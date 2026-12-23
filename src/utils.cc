@@ -641,8 +641,12 @@ UINT ParseHotkeys(std::wstring_view keys, bool no_repeat) {
       virtual_key = *vk;
       continue;
     }
-    if (auto vk = ParseCharacterKey(key))
+    if (auto vk = ParseCharacterKey(key)) {
       virtual_key = *vk;
+      continue;
+    }
+    // Without the part that is misspelled, the rest would be another hotkey.
+    return 0;
   }
 
   if (no_repeat)

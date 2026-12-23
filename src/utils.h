@@ -144,7 +144,8 @@ void SendKey(std::initializer_list<UINT> keys);
 // Parse hotkey string like "Ctrl+Shift+A" into MAKELPARAM(modifiers, vk)
 // Supports modifiers: shift, ctrl/control, alt, win
 // Supports keys: F1-F24, A-Z, 0-9, arrow keys, special keys (esc, tab, etc.)
-// Returns: LOWORD = modifiers, HIWORD = virtual key code
+// Returns: LOWORD = modifiers, HIWORD = virtual key code, or 0 when a part of
+// `keys` is neither
 // no_repeat: if true, adds MOD_NOREPEAT flag (default for `RegisterHotKey`)
 UINT ParseHotkeys(std::wstring_view keys, bool no_repeat = true);
 

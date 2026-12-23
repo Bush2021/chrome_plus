@@ -221,7 +221,7 @@ void Hotkey(std::wstring_view keys, HotkeyAction action) {
   } else {
     UINT flag = ParseHotkeys(keys);
     if (HIWORD(flag) == 0) {
-      DebugLog(L"Boss key '{}': no key in it, skipped", keys);
+      DebugLog(L"Boss key '{}': can't read it, skipped", keys);
       return;
     }
 

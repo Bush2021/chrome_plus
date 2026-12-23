@@ -150,6 +150,15 @@ TEST_F(KeysTest, HotkeysCanHaveSpaces) {
   EXPECT_TRUE(WaitUntil([&] { return ::IsWindowVisible(window_); }));
 }
 
+TEST_F(KeysTest, MisspelledHotkeyTakesNoKey) {
+  Start(L"boss_key=Strg+F9\r\n[keymapping]\r\nControll+F8=command:34014\r\n",
+        {L"One"});
+  Press(VK_F9);
+  Press(VK_F8);
+  EXPECT_TRUE(PagesStay({"One"}));
+  EXPECT_TRUE(::IsWindowVisible(window_));
+}
+
 // Regression: #203
 TEST_F(KeysTest, BossKeyMutesChromeOnlyWhileHidden) {
   StartWithUrls(L"boss_key=F9\r\n", {SoundPage()}, kAllowSound);
