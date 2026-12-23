@@ -158,16 +158,12 @@ std::wstring RectText(const RECT& rect) {
          std::to_wstring(rect.bottom) + L")";
 }
 
-namespace {
-
 std::wstring_view TrimSpaces(std::wstring_view text) {
   const auto begin = text.find_first_not_of(L" \t");
   return begin == std::wstring_view::npos
              ? std::wstring_view()
              : text.substr(begin, text.find_last_not_of(L" \t") - begin + 1);
 }
-
-}  // namespace
 
 // String manipulation functions
 // Specify the delimiter and wrapper to split the string.

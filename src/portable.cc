@@ -40,7 +40,7 @@ void Portable(LPWSTR param) {
   std::wstring args =
       GetBrowserArgs(param, config.GetCommandLine(), config.GetUserDataDir(),
                      config.GetDiskCacheDir());
-  std::wstring command_line = QuoteSpaceIfNeeded(path);
+  std::wstring command_line = QuoteArgument(path);
   if (!args.empty()) {
     command_line.push_back(L' ');
     command_line.append(args);

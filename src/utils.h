@@ -42,6 +42,7 @@ const std::wstring& GetAppDir();
 const std::wstring& GetIniPath();
 
 // String manipulation function declarations
+std::wstring_view TrimSpaces(std::wstring_view text);
 // Specify the delimiter and wrapper to split the string.
 std::vector<std::wstring> StringSplit(std::wstring_view str,
                                       const wchar_t delim,

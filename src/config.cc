@@ -2,12 +2,40 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "utils.h"
+
+namespace {
+
+std::vector<std::pair<std::wstring, std::wstring>> GetIniSection(
+    const wchar_t* section) {
+  // The most that Windows returns.
+  std::vector<wchar_t> buffer(32767);
+  ::GetPrivateProfileSectionW(section, buffer.data(),
+                              static_cast<DWORD>(buffer.size()),
+                              GetIniPath().c_str());
+  std::vector<std::pair<std::wstring, std::wstring>> entries;
+  for (const wchar_t* line = buffer.data(); *line; line += wcslen(line) + 1) {
+    const std::wstring_view entry(line);
+    const auto equals = entry.find(L'=');
+    if (equals == std::wstring_view::npos) {
+      continue;
+    }
+    const std::wstring_view key = TrimSpaces(entry.substr(0, equals));
+    if (!key.empty()) {
+      entries.emplace_back(key, TrimSpaces(entry.substr(equals + 1)));
+    }
+  }
+  return entries;
+}
+
+}  // namespace
 
 Config& Config::Instance() {
   static Config instance;
@@ -20,7 +48,7 @@ Config::Config() {
 
 void Config::LoadConfig() {
   // general
-  command_line_ = GetIniString(L"general", L"command_line", L"");
+  command_line_ = LoadCommandLine();
   launch_on_startup_ = GetIniString(L"general", L"launch_on_startup", L"");
   launch_on_exit_ = GetIniString(L"general", L"launch_on_exit", L"");
   user_data_dir_ = LoadDirPath(L"data");
@@ -54,40 +82,31 @@ void Config::LoadConfig() {
 }
 
 void Config::LoadKeyMappings() {
-  std::vector<wchar_t> buffer(4096);
-  const DWORD chars_read = ::GetPrivateProfileSectionW(
-      L"keymapping", buffer.data(), static_cast<DWORD>(buffer.size()),
-      GetIniPath().c_str());
+  key_mappings_ = GetIniSection(L"keymapping");
+  std::erase_if(key_mappings_,
+                [](const auto& mapping) { return mapping.second.empty(); });
+}
 
-  if (chars_read == 0) {
-    return;
+// `GetPrivateProfileString` drops a quotation mark from each end of the value,
+// also when they belong to two switches, so take the value as it is written.
+std::wstring Config::LoadCommandLine() {
+  const auto entries = GetIniSection(L"general");
+  const auto entry = std::ranges::find_if(entries, [](const auto& candidate) {
+    return ::_wcsicmp(candidate.first.c_str(), L"command_line") == 0;
+  });
+  if (entry == entries.end()) {
+    return {};
   }
-
-  const wchar_t* current = buffer.data();
-  while (*current != L'\0') {
-    const std::wstring_view line(current);
-    current += line.length() + 1;
-
-    const auto eq_pos = line.find(L'=');
-    if (eq_pos == std::wstring_view::npos || eq_pos == 0) {
-      continue;
-    }
-
-    std::wstring_view key = line.substr(0, eq_pos);
-    std::wstring_view value = line.substr(eq_pos + 1);
-
-    while (!key.empty() && (key.back() == L' ' || key.back() == L'\t')) {
-      key.remove_suffix(1);
-    }
-    while (!value.empty() &&
-           (value.front() == L' ' || value.front() == L'\t')) {
-      value.remove_prefix(1);
-    }
-
-    if (!key.empty() && !value.empty()) {
-      key_mappings_.emplace_back(std::wstring(key), std::wstring(value));
+  std::wstring value = entry->second;
+  // One pair around everything can hold several switches, whose values can have
+  // quotation marks of their own.
+  if (value.size() > 1 && value.front() == L'"' && value.back() == L'"') {
+    const size_t second = value.find(L'"', 1);
+    if (second == value.size() - 1 || value[second - 1] == L'=') {
+      value = value.substr(1, value.size() - 2);
     }
   }
+  return value;
 }
 
 std::optional<std::wstring> Config::LoadDirPath(const std::wstring& dir_type) {

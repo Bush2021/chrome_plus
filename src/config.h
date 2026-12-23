@@ -59,6 +59,7 @@ class Config {
 
   void LoadConfig();
   void LoadKeyMappings();
+  std::wstring LoadCommandLine();
 
   std::optional<std::wstring> LoadDirPath(const std::wstring& dir_type);
   int LoadHoverTabDelay();

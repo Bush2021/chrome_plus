@@ -5,7 +5,9 @@
 #include <string>
 #include <string_view>
 
-std::wstring QuoteSpaceIfNeeded(const std::wstring& str);
+// Quotes `arg` when it needs that for `CommandLineToArgvW`, which Chrome reads
+// its command line with, to return it unchanged.
+std::wstring QuoteArgument(const std::wstring& arg);
 
 // Returns the arguments the launcher relaunches chrome.exe with: those of its
 // own `command_line`, the switches in `configured_args`, `--portable`, and

@@ -51,26 +51,6 @@ void TrimTrailingWhitespace(std::wstring& text) {
   }
 }
 
-std::vector<std::wstring> ParseConfiguredArgs(std::wstring_view args) {
-  std::vector<std::wstring> result;
-  while (true) {
-    auto arg_start = args.find(L"--");
-    if (arg_start == std::wstring_view::npos) {
-      break;
-    }
-    args.remove_prefix(arg_start);
-    auto arg_end = args.find(L" --", 1);
-    if (arg_end == std::wstring_view::npos) {
-      result.emplace_back(args);
-      break;
-    } else {
-      result.emplace_back(args.substr(0, arg_end));
-      args.remove_prefix(arg_end + 1);
-    }
-  }
-  return result;
-}
-
 // Split command line to extract `--single-argument` suffix if present.
 std::pair<std::wstring, std::wstring> SplitSingleArgumentSwitch(
     const std::wstring& command_line) {
@@ -114,6 +94,45 @@ std::vector<std::wstring> ParseCommandLineArgs(const std::wstring& command_line,
   LocalFree(argv);
 
   return args;
+}
+
+// Splits `args` at each switch, so that a value can hold spaces with or without
+// quotation marks around it or the whole switch. The marks aren't part of the
+// argument, as on a command line.
+std::vector<std::wstring> ParseConfiguredArgs(std::wstring_view args) {
+  std::vector<std::wstring> result;
+  const auto is_switch = [args](size_t pos) {
+    return args.substr(pos).starts_with(L"--") ||
+           args.substr(pos).starts_with(L"\"--");
+  };
+  auto start = args.find(L"--");
+  if (start != std::wstring_view::npos && start > 0 &&
+      args[start - 1] == L'"') {
+    --start;
+  }
+  while (start != std::wstring_view::npos) {
+    bool quoted = false;
+    size_t backslashes = 0;
+    auto end = start;
+    while (end < args.size() &&
+           (quoted || args[end] != L' ' || !is_switch(end + 1))) {
+      // An odd number of backslashes makes the mark part of the text.
+      if (args[end] == L'"' && backslashes % 2 == 0) {
+        quoted = !quoted;
+      }
+      backslashes = args[end] == L'\\' ? backslashes + 1 : 0;
+      ++end;
+    }
+    std::wstring arg(args.substr(start, end - start));
+    TrimTrailingWhitespace(arg);
+    if (arg.contains(L'"')) {
+      arg = ParseCommandLineArgs(L"chrome.exe " + arg) |
+            std::views::join_with(L' ') | std::ranges::to<std::wstring>();
+    }
+    result.push_back(std::move(arg));
+    start = end == args.size() ? std::wstring_view::npos : end + 1;
+  }
+  return result;
 }
 
 // Separate arguments before and after the `--` sentinel.
@@ -204,7 +223,7 @@ std::wstring JoinArgsString(const std::vector<std::wstring>& lines,
   if (lines.empty()) {
     return L"";
   }
-  return lines | std::views::transform(QuoteSpaceIfNeeded) |
+  return lines | std::views::transform(QuoteArgument) |
          std::views::join_with(delimiter) | std::ranges::to<std::wstring>();
 }
 
@@ -223,20 +242,24 @@ std::wstring ReassembleCommandLine(const std::vector<std::wstring>& args,
 
 }  // namespace
 
-std::wstring QuoteSpaceIfNeeded(const std::wstring& str) {
-  if (!str.contains(L' ')) {
-    return str;
+// https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw
+std::wstring QuoteArgument(const std::wstring& arg) {
+  if (arg.find_first_of(L" \t\"") == std::wstring::npos) {
+    return arg;
   }
 
-  std::wstring escaped(L"\"");
-  for (auto c : str) {
+  std::wstring quoted(L"\"");
+  size_t backslashes = 0;
+  for (const wchar_t c : arg) {
     if (c == L'"') {
-      escaped += L'"';
+      quoted.append(backslashes + 1, L'\\');
     }
-    escaped += c;
+    backslashes = c == L'\\' ? backslashes + 1 : 0;
+    quoted += c;
   }
-  escaped += L'"';
-  return escaped;
+  quoted.append(backslashes, L'\\');
+  quoted += L'"';
+  return quoted;
 }
 
 std::wstring GetBrowserArgs(const wchar_t* command_line,

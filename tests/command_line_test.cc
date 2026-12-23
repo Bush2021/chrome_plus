@@ -66,6 +66,58 @@ TEST(GetBrowserArgsTest, QuotesOnlyArgumentsWithSpaces) {
             L"D:\\My Chrome\\Data");
 }
 
+// A backslash before the closing quotation mark once made the next switch part
+// of the directory.
+TEST(GetBrowserArgsTest, DirectoryCanEndWithABackslash) {
+  const std::wstring args =
+      L"chrome.exe " +
+      BrowserArgs(L"chrome.exe", L"", L"D:\\My Data\\", L"D:\\My Cache\\");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--user-data-dir"), L"D:\\My Data\\");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--disk-cache-dir"),
+            L"D:\\My Cache\\");
+}
+
+TEST(GetBrowserArgsTest, QuotationMarksInTheCommandLineStay) {
+  const std::wstring args =
+      L"chrome.exe " +
+      BrowserArgs(LR"(chrome.exe --app-name="My \"big\" app" --a=\"b\")");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--app-name"), LR"(My "big" app)");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--a"), LR"("b")");
+}
+
+TEST(GetBrowserArgsTest, ConfiguredValuesCanHaveQuotationMarks) {
+  const std::wstring args =
+      L"chrome.exe " +
+      BrowserArgs(L"chrome.exe",
+                  LR"~(--user-agent="Mozilla/5.0 (X)"  --lang="en" )~"
+                  LR"~(--js-flags="--expose-gc --max-lazy")~"
+                  L" --host-rules=MAP a b --mute-audio ");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--user-agent"), L"Mozilla/5.0 (X)");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--lang"), L"en");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--js-flags"),
+            L"--expose-gc --max-lazy");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--host-rules"), L"MAP a b");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--mute-audio"), L"");
+}
+
+TEST(GetBrowserArgsTest, ConfiguredValuesCanEndWithABackslash) {
+  const std::wstring args =
+      L"chrome.exe " +
+      BrowserArgs(L"chrome.exe", LR"(--a="D:\My Data\\" --mute-audio)");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--a"), LR"(D:\My Data\)");
+  EXPECT_EQ(GetSwitchValue(args.c_str(), L"--mute-audio"), L"");
+}
+
+TEST(GetBrowserArgsTest, ConfiguredSwitchesCanBeQuotedWhole) {
+  for (const wchar_t* configured : {LR"("--proxy-server=a b" --mute-audio)",
+                                    LR"(--mute-audio "--proxy-server=a b")"}) {
+    const std::wstring args =
+        L"chrome.exe " + BrowserArgs(L"chrome.exe", configured);
+    EXPECT_EQ(GetSwitchValue(args.c_str(), L"--proxy-server"), L"a b");
+    EXPECT_EQ(GetSwitchValue(args.c_str(), L"--mute-audio"), L"");
+  }
+}
+
 // Regression: #181
 TEST(GetBrowserArgsTest, KeepsSingleArgumentVerbatim) {
   EXPECT_EQ(BrowserArgs(L"chrome.exe --single-argument D:\\Docs\\你  好.pdf",

@@ -8,6 +8,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -90,6 +91,22 @@ TEST_F(PortableTest, ShippedIniKeepsDataBesideTheAppFolder) {
   EXPECT_FALSE(
       std::filesystem::exists(chrome_->dir() / L"LocalAppData" / L"Google"));
   EXPECT_FALSE(std::filesystem::exists(chrome_->app() / L"Chrome++_Debug.log"));
+}
+
+// Windows drops the first and the last quotation mark of a value.
+TEST_F(PortableTest, CommandLineKeepsItsQuotationMarks) {
+  for (const wchar_t* configured :
+       {LR"("--test-a=a b" "--test-b=c d")", LR"("--test-a=a b --test-b=c d")",
+        LR"("--test-a="a b" --test-b="c d"")"}) {
+    chrome_->WriteIni(std::format(L"command_line={}\r\n", configured));
+    chrome_->Launch(L"about:blank");
+    const std::optional<ChromeProcess> browser = WaitForBrowser();
+    ASSERT_TRUE(browser);
+    const wchar_t* command_line = browser->command_line.c_str();
+    EXPECT_EQ(GetSwitchValue(command_line, L"--test-a"), L"a b");
+    EXPECT_EQ(GetSwitchValue(command_line, L"--test-b"), L"c d");
+    ASSERT_TRUE(chrome_->Quit());
+  }
 }
 
 TEST_F(PortableTest, KeepsAnOversizedDebugLogAsThePreviousOne) {
