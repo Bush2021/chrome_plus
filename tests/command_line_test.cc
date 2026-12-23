@@ -17,32 +17,28 @@ std::wstring BrowserArgs(
                         disk_cache_dir);
 }
 
-// Regression: #76
-TEST(GetBrowserArgsTest, AddsPortableAndDisablesWinSboxNoFakeGdiInit) {
+TEST(GetBrowserArgsTest, AddsPortable) {
   EXPECT_EQ(BrowserArgs(L"chrome.exe https://example.com/"),
-            L"https://example.com/ --portable "
-            L"--disable-features=WinSboxNoFakeGdiInit");
+            L"https://example.com/ --portable");
 }
 
 // Regression: #11
 TEST(GetBrowserArgsTest, KeepsConfiguredSwitchesWhole) {
   EXPECT_EQ(
       BrowserArgs(L"chrome.exe", L"--disk-cache-size=1 --force-dark-mode"),
-      L"--disk-cache-size=1 --force-dark-mode --portable "
-      L"--disable-features=WinSboxNoFakeGdiInit");
+      L"--disk-cache-size=1 --force-dark-mode --portable");
 }
 
 // Regression: #176
 TEST(GetBrowserArgsTest, MergesDisableFeaturesIntoOneSwitch) {
   EXPECT_EQ(BrowserArgs(L"chrome.exe --disable-features=A",
                         L"--disable-features=B,C"),
-            L"--portable --disable-features=A,B,C,WinSboxNoFakeGdiInit");
+            L"--portable --disable-features=A,B,C");
 }
 
 TEST(GetBrowserArgsTest, AddsConfiguredDirectories) {
   EXPECT_EQ(BrowserArgs(L"chrome.exe", L"", L"D:\\Data", L"D:\\Cache"),
-            L"--portable --disable-features=WinSboxNoFakeGdiInit "
-            L"--user-data-dir=D:\\Data --disk-cache-dir=D:\\Cache");
+            L"--portable --user-data-dir=D:\\Data --disk-cache-dir=D:\\Cache");
 }
 
 // Regression: #127
@@ -51,8 +47,7 @@ TEST(GetBrowserArgsTest, LauncherDirectoriesWin) {
   EXPECT_EQ(BrowserArgs(L"chrome.exe --user-data-dir=C:\\Work "
                         L"--disk-cache-dir=C:\\Temp",
                         L"", L"D:\\Data", L"D:\\Cache"),
-            L"--user-data-dir=C:\\Work --disk-cache-dir=C:\\Temp --portable "
-            L"--disable-features=WinSboxNoFakeGdiInit");
+            L"--user-data-dir=C:\\Work --disk-cache-dir=C:\\Temp --portable");
 }
 
 // Regression: #229
@@ -60,8 +55,7 @@ TEST(GetBrowserArgsTest, QuotesOnlyArgumentsWithSpaces) {
   const std::wstring args =
       BrowserArgs(L"chrome.exe", L"--lang=en", L"D:\\My Chrome\\Data");
   EXPECT_EQ(args,
-            L"--lang=en --portable --disable-features=WinSboxNoFakeGdiInit "
-            L"\"--user-data-dir=D:\\My Chrome\\Data\"");
+            L"--lang=en --portable \"--user-data-dir=D:\\My Chrome\\Data\"");
   EXPECT_EQ(GetSwitchValue((L"chrome.exe " + args).c_str(), L"--user-data-dir"),
             L"D:\\My Chrome\\Data");
 }
@@ -122,16 +116,16 @@ TEST(GetBrowserArgsTest, ConfiguredSwitchesCanBeQuotedWhole) {
 TEST(GetBrowserArgsTest, KeepsSingleArgumentVerbatim) {
   EXPECT_EQ(BrowserArgs(L"chrome.exe --single-argument D:\\Docs\\你  好.pdf",
                         L"", L"D:\\Data"),
-            L"--portable --disable-features=WinSboxNoFakeGdiInit "
-            L"--user-data-dir=D:\\Data --single-argument D:\\Docs\\你  好.pdf");
+            L"--portable --user-data-dir=D:\\Data --single-argument "
+            L"D:\\Docs\\你  好.pdf");
 }
 
 // Regression: #181
 TEST(GetBrowserArgsTest, KeepsArgumentsAfterSentinelLast) {
-  EXPECT_EQ(BrowserArgs(L"chrome.exe --incognito -- --not-a-switch", L"",
-                        L"D:\\Data"),
-            L"--incognito --portable --disable-features=WinSboxNoFakeGdiInit "
-            L"--user-data-dir=D:\\Data -- --not-a-switch");
+  EXPECT_EQ(
+      BrowserArgs(L"chrome.exe --incognito -- --not-a-switch", L"",
+                  L"D:\\Data"),
+      L"--incognito --portable --user-data-dir=D:\\Data -- --not-a-switch");
 }
 
 TEST(GetSwitchValueTest, ReadsSwitches) {

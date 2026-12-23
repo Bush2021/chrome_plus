@@ -1,11 +1,13 @@
 #include <windows.h>
 
 #include <propkey.h>
+#include <psapi.h>
 #include <shellapi.h>
 #include <shobjidl.h>
 #include <wincrypt.h>
 #include <wrl/client.h>
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <format>
@@ -13,6 +15,8 @@
 #include <optional>
 #include <string>
 #include <vector>
+
+#include "detours.h"
 
 #include "chrome_test.h"
 #include "command_line.h"
@@ -73,6 +77,57 @@ std::optional<bool> IsWin32kBlocked(DWORD pid) {
     return std::nullopt;
   }
   return policy.DisallowWin32kSystemCalls != 0;
+}
+
+// The files called `name` that `pid` has loaded.
+std::vector<std::filesystem::path> LoadedModules(DWORD pid,
+                                                 std::wstring_view name) {
+  Handle process(
+      ::OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid));
+  HMODULE modules[1024];
+  DWORD size = 0;
+  std::vector<std::filesystem::path> paths;
+  if (!process.get() ||
+      !::EnumProcessModules(process.get(), modules, sizeof(modules), &size)) {
+    return paths;
+  }
+  for (size_t i = 0; i < std::min<size_t>(size / sizeof(HMODULE), 1024); ++i) {
+    wchar_t path[MAX_PATH]{};
+    ::GetModuleFileNameExW(process.get(), modules[i], path, MAX_PATH);
+    const std::filesystem::path module = path;
+    if (::_wcsicmp(module.filename().c_str(), std::wstring(name).c_str()) ==
+        0) {
+      paths.push_back(module);
+    }
+  }
+  return paths;
+}
+
+// Makes `exe` import the first function of `dll`, as setdll does.
+bool AddImport(const std::filesystem::path& exe, std::string dll) {
+  const std::filesystem::path original = exe.wstring() + L".original";
+  std::filesystem::rename(exe, original);
+  Handle source(::CreateFileW(original.c_str(), GENERIC_READ, FILE_SHARE_READ,
+                              nullptr, OPEN_EXISTING, 0, nullptr));
+  Handle target(::CreateFileW(exe.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
+                              nullptr, CREATE_NEW, 0, nullptr));
+  const PDETOUR_BINARY binary = ::DetourBinaryOpen(source.get());
+  if (!binary) {
+    return false;
+  }
+  const auto add_once = [](PVOID name, LPCSTR file, LPCSTR* added) -> BOOL {
+    auto& dll = *static_cast<const char**>(name);
+    if (!file && dll) {
+      *added = std::exchange(dll, nullptr);
+    }
+    return TRUE;
+  };
+  const char* name = dll.c_str();
+  const bool done = ::DetourBinaryEditImports(binary, &name, add_once, nullptr,
+                                              nullptr, nullptr) &&
+                    ::DetourBinaryWrite(binary, target.get());
+  ::DetourBinaryClose(binary);
+  return done;
 }
 
 TEST_F(PortableTest, ShippedIniKeepsDataBesideTheAppFolder) {
@@ -158,16 +213,35 @@ TEST_F(PortableTest, WindowsShareATaskbarGroupOfTheirOwn) {
 }
 
 // Regression: #76
-TEST_F(PortableTest, RenderersRunWithoutWinSboxNoFakeGdiInit) {
-  chrome_->Launch(L"data:text/html,renderer");
-  const std::vector<ChromeProcess> renderers = WaitForRenderers();
-  ASSERT_FALSE(renderers.empty());
-  for (const ChromeProcess& renderer : renderers) {
-    const std::optional<std::wstring> disabled =
-        GetSwitchValue(renderer.command_line.c_str(), L"--disable-features");
-    ASSERT_TRUE(disabled);
-    EXPECT_TRUE(disabled->contains(L"WinSboxNoFakeGdiInit"))
-        << std::string(disabled->begin(), disabled->end());
+TEST_F(PortableTest, RenderersDontLoadChromePlus) {
+  // The import Chrome has, then the one setdll adds to a browser without it.
+  for (const std::wstring name : {L"version.dll", L"lz32.dll"}) {
+    if (name == L"lz32.dll") {
+      std::filesystem::rename(chrome_->app() / L"version.dll",
+                              chrome_->app() / name);
+      ASSERT_TRUE(AddImport(chrome_->app() / L"chrome.exe", "lz32.dll"));
+    }
+    const Launched launcher = chrome_->Launch(
+        L"--remote-debugging-pipe about:blank", Client::kCrtPipes);
+    DevToolsPipe devtools(launcher.to_chrome.get(), launcher.from_chrome.get());
+    const std::string page = devtools.OpenTab("data:text/html,renderer");
+    ASSERT_FALSE(page.empty());
+    EXPECT_TRUE(WaitUntil([&] {
+      return devtools.Evaluate(page, "document.body.textContent") == "renderer";
+    }));
+    const std::vector<ChromeProcess> renderers = WaitForRenderers();
+    ASSERT_FALSE(renderers.empty());
+    for (const ChromeProcess& renderer : renderers) {
+      std::vector<std::filesystem::path> modules;
+      ASSERT_TRUE(WaitUntil([&] {
+        modules = LoadedModules(renderer.pid, name);
+        return !modules.empty();
+      }));
+      ASSERT_EQ(modules.size(), 1u);
+      EXPECT_FALSE(std::filesystem::equivalent(modules[0].parent_path(),
+                                               chrome_->app()));
+    }
+    ASSERT_TRUE(chrome_->Quit());
   }
 }
 

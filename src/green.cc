@@ -66,8 +66,14 @@ BOOL WINAPI MyUpdateProcThreadAttribute(
       cbSize >= sizeof(DWORD64)) {
     // https://source.chromium.org/chromium/chromium/src/+/main:sandbox/win/src/process_mitigations.cc;l=362;drc=4c2fec5f6699ffeefd93137d2bf8c03504c6664c
     PDWORD64 policy_value_1 = &(static_cast<PDWORD64>(lpValue))[0];
+    // This DLL has nothing to do in a child process, and one that allows only
+    // Microsoft's DLLs can't load it. The child still needs the import that
+    // loads it into the browser, so Windows' DLL of the same name takes its
+    // place: version.dll, or the lz32.dll setdll adds.
     *policy_value_1 &= ~static_cast<DWORD64>(
-        PROCESS_CREATION_MITIGATION_POLICY_BLOCK_NON_MICROSOFT_BINARIES_ALWAYS_ON);
+        PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_MASK);
+    *policy_value_1 |= static_cast<DWORD64>(
+        PROCESS_CREATION_MITIGATION_POLICY_IMAGE_LOAD_PREFER_SYSTEM32_ALWAYS_ON);
     if (config.IsWin32K()) {
       *policy_value_1 &= ~static_cast<DWORD64>(
           PROCESS_CREATION_MITIGATION_POLICY_WIN32K_SYSTEM_CALL_DISABLE_ALWAYS_ON);

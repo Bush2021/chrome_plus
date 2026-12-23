@@ -243,6 +243,7 @@ add_executable(chrome_plus_browser_tests EXCLUDE_FROM_ALL
 target_link_libraries(chrome_plus_browser_tests PRIVATE
   chrome_plus_test_support
   crypt32
+  detours
   ole32
 )
 

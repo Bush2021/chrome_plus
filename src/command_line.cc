@@ -191,15 +191,8 @@ ProcessedArgs ProcessAndMergeArgs(const std::vector<std::wstring>& args) {
   // Rebuild the argument list with the final, single `--disable-features`
   // flag, since Chrome expects only one such flag.
   if (!combined_features.empty()) {
-    combined_features.append(L",");
+    result.final_args.emplace_back(disable_features_prefix + combined_features);
   }
-  // `WinSboxNoFakeGdiInit` is force-disabled so the injected `version.dll` can
-  // load inside sandboxed Chrome sub-processes: with the feature enabled, a
-  // win32k-lockdown process fails to load gdi32/user32 rather than getting a
-  // fake init, which breaks the injected DLL's dependencies (Chromium
-  // `sandbox/policy/features.cc`).
-  combined_features.append(L"WinSboxNoFakeGdiInit");
-  result.final_args.emplace_back(disable_features_prefix + combined_features);
 
   return result;
 }

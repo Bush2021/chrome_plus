@@ -5,8 +5,8 @@ https://github.com/Bush2021/chrome_plus/issues/76
 - Program: MacType, loaded into Chrome in registry or service mode.
 - Why manual: the crash needs MacType hooked into Chrome's sandboxed
   processes.
-- Automated part: `GetBrowserArgsTest` in `tests/command_line_test.cc`
-  checks that `WinSboxNoFakeGdiInit` stays disabled.
+- Automated part: `PortableTest` in `tests/browser/portable_browsertest.cc`
+  checks that Chrome's renderers don't load `version.dll`.
 
 ## Steps
 
