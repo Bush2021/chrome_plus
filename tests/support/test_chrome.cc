@@ -287,11 +287,15 @@ void TestChrome::UseShippedIni() const {
                 fs::copy_options::overwrite_existing);
 }
 
-Launched TestChrome::Launch(std::wstring_view args, Client client) const {
+Launched TestChrome::Launch(std::wstring_view args,
+                            Client client,
+                            WORD show) const {
   std::wstring command_line =
       std::format(LR"("{}" --no-first-run --no-default-browser-check)",
                   (app() / L"chrome.exe").wstring());
-  STARTUPINFOW startup{.cb = sizeof(startup)};
+  STARTUPINFOW startup{.cb = sizeof(startup),
+                       .dwFlags = STARTF_USESHOWWINDOW,
+                       .wShowWindow = show};
   std::vector<BYTE> crt;
   Pipe to_chrome;
   Pipe from_chrome;
@@ -334,7 +338,7 @@ Launched TestChrome::Launch(std::wstring_view args, Client client) const {
       null = Handle(::CreateFileW(L"NUL", GENERIC_READ | GENERIC_WRITE,
                                   FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit,
                                   OPEN_EXISTING, 0, nullptr));
-      startup.dwFlags = STARTF_USESTDHANDLES;
+      startup.dwFlags |= STARTF_USESTDHANDLES;
       startup.hStdInput = null.get();
       startup.hStdOutput = null.get();
       startup.hStdError = from_chrome.child.get();

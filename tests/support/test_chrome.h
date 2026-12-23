@@ -90,8 +90,11 @@ class TestChrome {
   void WriteIni(std::wstring_view lines = L"") const;
   // Uses the chrome++.ini a release ships.
   void UseShippedIni() const;
-  // Starts chrome.exe as Explorer or a program would.
-  Launched Launch(std::wstring_view args, Client client = Client::kNone) const;
+  // Starts chrome.exe as Explorer or a program would. `show` is what "Run" in a
+  // shortcut's properties sets.
+  Launched Launch(std::wstring_view args,
+                  Client client = Client::kNone,
+                  WORD show = SW_SHOWNORMAL) const;
 
   // This installation's Chrome processes.
   std::vector<ChromeProcess> Processes() const;

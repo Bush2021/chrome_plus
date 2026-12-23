@@ -60,12 +60,13 @@ void Portable(LPWSTR param) {
   // chrome/test/chromedriver/net/pipe_builder.cc). An inherited handle keeps
   // its value, so passing every inheritable handle on keeps all three valid.
   // https://github.com/Bush2021/chrome_plus/issues/307
+  // A shortcut's "Run" setting, such as "Minimized", comes in `wShowWindow`.
   STARTUPINFOW creator{};
   ::GetStartupInfoW(&creator);
   STARTUPINFOW startup_info{.cb = sizeof(startup_info),
-                            .dwFlags = STARTF_USESHOWWINDOW |
-                                       (creator.dwFlags & STARTF_USESTDHANDLES),
-                            .wShowWindow = SW_SHOWNORMAL,
+                            .dwFlags = creator.dwFlags & (STARTF_USESHOWWINDOW |
+                                                          STARTF_USESTDHANDLES),
+                            .wShowWindow = creator.wShowWindow,
                             .cbReserved2 = creator.cbReserved2,
                             .lpReserved2 = creator.lpReserved2,
                             .hStdInput = creator.hStdInput,

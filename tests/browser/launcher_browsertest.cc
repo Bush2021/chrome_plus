@@ -34,6 +34,18 @@ TEST_F(LauncherTest, LeavesAtOnceWhenAPersonStartsChrome) {
   EXPECT_EQ(browser->parent_pid, launcher.pid);
 }
 
+TEST_F(LauncherTest, ShortcutsCanStartChromeMinimized) {
+  chrome_->Launch(L"about:blank", Client::kNone, SW_SHOWMINNOACTIVE);
+  const std::optional<ChromeProcess> browser = WaitForBrowser();
+  ASSERT_TRUE(browser);
+  std::vector<HWND> windows;
+  ASSERT_TRUE(WaitUntil([&] {
+    windows = chrome_->Windows(browser->pid);
+    return !windows.empty();
+  }));
+  EXPECT_TRUE(::IsIconic(windows.front()));
+}
+
 // Regression: 0d80d13 fix: run launch commands once, without a console window
 TEST_F(LauncherTest, RunsLaunchCommandsOnce) {
   const std::filesystem::path started = chrome_->dir() / L"started.txt";
