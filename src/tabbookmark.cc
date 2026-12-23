@@ -273,12 +273,10 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
     return false;
   }
 
-  HWND hwnd = GetFocus();
   const auto* pwheel = reinterpret_cast<const MOUSEHOOKSTRUCTEX*>(lParam);
   const int delta = GET_WHEEL_DELTA_WPARAM(pwheel->mouseData);
 
-  auto switch_tabs = [&](std::wstring_view where) {
-    hwnd = GetTopWnd(hwnd);
+  auto switch_tabs = [&](HWND hwnd, std::wstring_view where) {
     const int notches = TakeWheelNotches(delta);
     for (int i = 0; i < std::abs(notches); ++i) {
       ExecuteCommand(
@@ -302,13 +300,17 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
 
   // If it is used to switch tabs when the right button is held.
   if (config.IsWheelTabWhenPressRightButton() && IsKeyPressed(VK_RBUTTON)) {
-    return switch_tabs(L"with the right button held");
+    if (const HWND window = GetTopWnd(GetFocus())) {
+      return switch_tabs(window, L"with the right button held");
+    }
   }
 
   // If the mouse wheel is used to switch tabs when the mouse is on the tab bar.
   if (config.IsWheelTab()) {
     if (IsOnTabBar(pmouse->pt)) {
-      return switch_tabs(L"on the tab strip");
+      // The wheel also turns over a window that isn't in front.
+      return switch_tabs(GetChromeRootWindowAt(pmouse->pt),
+                         L"on the tab strip");
     }
     if (IsDebugLogEnabled() && IsNewWheelOutcome(L"passed")) {
       LogPassedGesture(L"Wheel", pmouse->pt, L"not on the tab strip");

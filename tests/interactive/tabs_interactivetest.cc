@@ -135,6 +135,31 @@ TEST_F(TabsTest, WheelSwitchesATabPerNotch) {
   EXPECT_TRUE(Selected().starts_with(L"Three"));
 }
 
+// Chrome++ once sent the switch to the window in front, whoever's it was.
+TEST_F(TabsTest, WheelSwitchesTabsBehindAnotherWindow) {
+  Start(L"", {L"One", L"Two", L"Three"});
+  const POINT tab = TabPoint(L"Two");
+  Press({VK_CONTROL}, 'N');
+  HWND second = nullptr;
+  ASSERT_TRUE(WaitUntil([&] {
+    second = ::GetForegroundWindow();
+    DWORD pid = 0;
+    ::GetWindowThreadProcessId(second, &pid);
+    return pid == pid_ && second != window_ && ui_.Tabs(second).size() == 1;
+  }));
+  RECT rect;
+  ::GetWindowRect(window_, &rect);
+  ::ShowWindow(second, SW_RESTORE);
+  ::SetWindowPos(second, nullptr, rect.left + 100, tab.y + 200, 600, 400,
+                 SWP_NOZORDER);
+  ASSERT_TRUE(WaitUntil([&] {
+    return ::GetAncestor(::WindowFromPoint(tab), GA_ROOT) == window_ &&
+           ::GetForegroundWindow() == second;
+  }));
+  Wheel(tab, 1);
+  EXPECT_TRUE(SelectedBecomes(L"Two"));
+}
+
 // Regression: #108
 TEST_F(TabsTest, WheelWithTheRightButtonSwitchesTabsWithoutAMenu) {
   Start(L"", {L"One", L"Two", L"Three"});
