@@ -101,6 +101,24 @@ TEST_F(AddressBarTest, CtrlEnterCompletesTheAddress) {
   EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 1; }));
 }
 
+// The address bar keeps the keyboard when the tab opens in the background.
+TEST_F(AddressBarTest, HeldEnterOpensOneBackgroundTab) {
+  Start(L"[tabs]\r\nopen_url_new_tab=2\r\n", {L"One"});
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  KeyDown(VK_RETURN);
+  // Windows waits up to a second before a held key repeats, and Chrome can be
+  // busy for longer.
+  std::this_thread::sleep_for(1500ms);
+  for (int i = 0; i < 5; ++i) {
+    KeyDown(VK_RETURN);
+  }
+  KeyUp(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "Typed"}));
+  EXPECT_TRUE(PagesStay({"One", "Typed"}));
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "Typed", "Typed"}));
+}
+
 // Regression: #20
 TEST_F(AddressBarTest, NewTabPageOpensInItsTab) {
   StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"chrome://newtab/"});

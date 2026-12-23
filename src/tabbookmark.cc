@@ -682,7 +682,7 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
   return true;
 }
 
-bool HandleOpenUrlNewTab(WPARAM wParam) {
+bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
   const int mode = config.GetOpenUrlNewTabMode();
   // With one of these keys, Enter opens a new window or tab, or adds `.com`.
   if (mode == 0 || wParam != VK_RETURN || IsKeyPressed(VK_MENU) ||
@@ -693,6 +693,10 @@ bool HandleOpenUrlNewTab(WPARAM wParam) {
   if (!IsOmniboxFocused()) {
     DebugLog(L"Enter: not in the address bar, passed to Chrome");
     return false;
+  }
+
+  if (HIWORD(lParam) & KF_REPEAT) {
+    return true;
   }
 
   if (config.IsNewTabDisable() &&
@@ -723,15 +727,7 @@ bool TabBookmarkKeyboardHandler(WPARAM wParam, LPARAM lParam) {
   // hover intent.
   CancelHoverTabTimer();
 
-  if (HandleKeepTab(wParam, lParam)) {
-    return true;
-  }
-
-  if (HandleOpenUrlNewTab(wParam)) {
-    return true;
-  }
-
-  return false;
+  return HandleKeepTab(wParam, lParam) || HandleOpenUrlNewTab(wParam, lParam);
 }
 
 }  // namespace
