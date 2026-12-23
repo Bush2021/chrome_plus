@@ -158,6 +158,17 @@ std::wstring RectText(const RECT& rect) {
          std::to_wstring(rect.bottom) + L")";
 }
 
+namespace {
+
+std::wstring_view TrimSpaces(std::wstring_view text) {
+  const auto begin = text.find_first_not_of(L" \t");
+  return begin == std::wstring_view::npos
+             ? std::wstring_view()
+             : text.substr(begin, text.find_last_not_of(L" \t") - begin + 1);
+}
+
+}  // namespace
+
 // String manipulation functions
 // Specify the delimiter and wrapper to split the string.
 std::vector<std::wstring> StringSplit(std::wstring_view str,
@@ -168,6 +179,7 @@ std::vector<std::wstring> StringSplit(std::wstring_view str,
   for (const auto& part : parts) {
     std::wstring_view part_sv(part);
     if (!enclosure.empty()) {
+      part_sv = TrimSpaces(part_sv);
       if (!part_sv.empty() && part_sv.front() == enclosure.front()) {
         part_sv.remove_prefix(1);
       }
@@ -613,7 +625,8 @@ UINT ParseHotkeys(std::wstring_view keys, bool no_repeat) {
   UINT virtual_key = 0;
 
   for (const auto& part : std::views::split(keys, L'+')) {
-    std::wstring_view key(part.begin(), part.end());
+    const std::wstring_view key =
+        TrimSpaces(std::wstring_view(part.begin(), part.end()));
     if (key.empty())
       continue;
     if (auto mod = FindInKeyMap(key, kModifierKeys)) {

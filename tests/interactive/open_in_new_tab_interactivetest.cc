@@ -318,7 +318,7 @@ TEST_F(BookmarksTest, NewTabPageOpensInItsTabInFullscreen) {
 // Regression: 7a407ef fix: support identifying about:blank as a new tab
 TEST_F(BookmarksTest, NamedPagesOpenInTheirTab) {
   Start(
-      L"[tabs]\r\nopen_bookmark_new_tab=1\r\nnew_tab_disable_name=\"Other\","
+      L"[tabs]\r\nopen_bookmark_new_tab=1\r\nnew_tab_disable_name=\"Other\", "
       L"\"Home\"\r\n",
       {L"Home"});
   const std::optional<RECT> mark = ShowBookmark();

@@ -141,6 +141,15 @@ TEST_F(KeysTest, BossKeyHidesAndShowsChrome) {
   EXPECT_TRUE(WaitUntil([&] { return ::IsWindowVisible(window_); }));
 }
 
+// The spaces once hid every part of a hotkey but those without one.
+TEST_F(KeysTest, HotkeysCanHaveSpaces) {
+  Start(L"boss_key=Ctrl + Alt+ F12\r\n", {L"One"});
+  Press({VK_CONTROL, VK_MENU}, VK_F12);
+  EXPECT_TRUE(WaitUntil([&] { return !::IsWindowVisible(window_); }));
+  Press({VK_CONTROL, VK_MENU}, VK_F12);
+  EXPECT_TRUE(WaitUntil([&] { return ::IsWindowVisible(window_); }));
+}
+
 // Regression: #203
 TEST_F(KeysTest, BossKeyMutesChromeOnlyWhileHidden) {
   StartWithUrls(L"boss_key=F9\r\n", {SoundPage()}, kAllowSound);
