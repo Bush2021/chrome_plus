@@ -222,6 +222,30 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
   return false;
 }
 
+constexpr UINT_PTR kTranslateTimerId = 0x74724254;  // 'trBT'
+constexpr UINT kTranslatePollMs = 50;
+constexpr ULONGLONG kTranslateWaitMs = 2000;
+ULONGLONG translate_deadline_ticks = 0;
+
+// Starts the translation with the right arrow key once the Translate bubble has
+// the keyboard. It doesn't open on a page that Chrome can't translate, and the
+// page would get the key.
+void CALLBACK TranslateTimerProc(HWND browser, UINT, UINT_PTR event_id, DWORD) {
+  const HWND active = GetActiveWindow();
+  const bool in_bubble =
+      active && active != browser && GetWindow(active, GW_OWNER) == browser;
+  if (!in_bubble && GetTickCount64() < translate_deadline_ticks) {
+    return;
+  }
+  KillTimer(browser, event_id);
+  if (in_bubble) {
+    keybd_event(VK_RIGHT, 0, 0, 0);
+    keybd_event(VK_RIGHT, 0, KEYEVENTF_KEYUP, 0);
+  }
+  DebugLog(L"Translate key: {}",
+           in_bubble ? L"started the translation" : L"no bubble opened");
+}
+
 bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
   if (lParam & 0x80000000) {
     return false;
@@ -235,10 +259,15 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
+  if (HIWORD(lParam) & KF_REPEAT) {
+    return true;
+  }
+
   DebugLog(L"Translate key {}: opened Translate", config.GetTranslateKey());
-  ExecuteCommand(IDC_SHOW_TRANSLATE);
-  keybd_event(VK_RIGHT, 0, 0, 0);
-  keybd_event(VK_RIGHT, 0, KEYEVENTF_KEYUP, 0);
+  const HWND browser = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
+  ExecuteCommand(IDC_SHOW_TRANSLATE, browser);
+  translate_deadline_ticks = GetTickCount64() + kTranslateWaitMs;
+  SetTimer(browser, kTranslateTimerId, kTranslatePollMs, TranslateTimerProc);
   return true;
 }
 

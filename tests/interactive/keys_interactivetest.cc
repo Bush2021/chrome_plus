@@ -161,6 +161,22 @@ TEST_F(KeysTest, KeyRunsACommand) {
   EXPECT_TRUE(WaitUntil([&] { return Pages().size() == 2; }));
 }
 
+// Chrome++ starts the translation with an arrow key, which once went to the
+// page.
+TEST_F(KeysTest, TranslateKeyLeavesThePageAlone) {
+  Start(L"translate_key=F7\r\n", {L"One"});
+  // The translation changes the title.
+  const std::string page = devtools_->OpenTab(Narrow(
+      Page(L"Keys",
+           L"<script>pressed='';addEventListener('keydown', e => pressed += "
+           L"e.key + ',')</script>")));
+  ASSERT_TRUE(PagesBecome({"Keys", "One"}));
+  Click(PagePoint());
+  Press(VK_F7);
+  std::this_thread::sleep_for(3s);
+  EXPECT_EQ(devtools_->Evaluate(page, "pressed"), "");
+}
+
 // Regression: #161
 TEST_F(KeysTest, TranslateKeyStaysFreeForOtherPrograms) {
   Start(L"translate_key=F7\r\nboss_key=F9\r\n", {L"One"});
