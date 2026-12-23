@@ -6,7 +6,6 @@
 
 #include "config.h"
 #include "hooks.h"
-#include "utils.h"
 
 namespace {
 

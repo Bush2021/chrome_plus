@@ -4,10 +4,11 @@
 
 #include <optional>
 
+#include "chromewindow.h"
 #include "config.h"
+#include "debuglog.h"
 #include "inputhook.h"
 #include "uia.h"
-#include "utils.h"
 
 namespace {
 

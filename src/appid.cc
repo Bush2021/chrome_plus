@@ -8,6 +8,8 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <new>
 #include <ranges>
@@ -15,6 +17,8 @@
 #include <string>
 #include <string_view>
 
+#include "chromewindow.h"
+#include "debuglog.h"
 #include "hooks.h"
 #include "utils.h"
 
@@ -30,6 +34,16 @@
 // list (New window, New Incognito window, ...) all land in one taskbar group.
 
 namespace {
+
+// 64-bit FNV-1a.
+uint64_t Fnv1aHash(std::span<const std::byte> bytes) {
+  uint64_t hash = 14695981039346656037ULL;
+  for (std::byte b : bytes) {
+    hash ^= static_cast<uint64_t>(b);
+    hash *= 1099511628211ULL;
+  }
+  return hash;
+}
 
 constexpr std::wstring_view kAppIdPrefix = L"ChromePlusNext.";
 const std::wstring& GetCustomAppUserModelID() {

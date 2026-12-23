@@ -12,6 +12,8 @@
 #include <vector>
 
 #include "command_line.h"
+#include "debuglog.h"
+#include "ini.h"
 #include "utils.h"
 #include "version.h"
 

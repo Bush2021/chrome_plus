@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-#include "utils.h"
+#include "ini.h"
 
 // What chrome++.ini sets, by the names it uses there.
 struct Config {

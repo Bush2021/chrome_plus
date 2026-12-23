@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "ini.h"
 #include "utils.h"
 
 // `GetPrivateProfileString` drops a quotation mark from each end of the value,

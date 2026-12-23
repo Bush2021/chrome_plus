@@ -7,7 +7,7 @@
 
 #include "detours.h"
 
-#include "utils.h"
+#include "debuglog.h"
 
 void InstallHooks(std::wstring_view purpose,
                   std::initializer_list<Hook> hooks) {

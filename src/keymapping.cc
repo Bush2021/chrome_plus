@@ -8,10 +8,13 @@
 #include <string_view>
 #include <vector>
 
+#include "chromewindow.h"
 #include "config.h"
+#include "debuglog.h"
+#include "ini.h"
 #include "inputhook.h"
+#include "keycombo.h"
 #include "postkey.h"
-#include "utils.h"
 
 namespace {
 

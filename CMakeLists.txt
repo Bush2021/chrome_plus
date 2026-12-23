@@ -125,15 +125,19 @@ add_library(chrome_plus SHARED
   src/appid.cc
   src/chrome++.cc
   src/chrome++.rc
+  src/chromewindow.cc
   src/command_line.cc
   src/config.cc
+  src/debuglog.cc
   src/diagnostics.cc
   src/green.cc
   src/hijack.cc
   src/hooks.cc
   src/hotkey.cc
   src/hovertab.cc
+  src/ini.cc
   src/inputhook.cc
+  src/keycombo.cc
   src/keymapping.cc
   src/localepak.cc
   src/policies.cc
@@ -144,6 +148,7 @@ add_library(chrome_plus SHARED
   src/uia.cc
   src/update.cc
   src/upgradenotification.cc
+  src/userdatadir.cc
   src/utils.cc
 )
 

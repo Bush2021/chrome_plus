@@ -5,16 +5,16 @@
 
 #include <algorithm>
 #include <array>
-#include <functional>
 #include <initializer_list>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "chromewindow.h"
 #include "com_initializer.h"
+#include "debuglog.h"
 #include "tabstrip.h"
-#include "utils.h"
 
 namespace {
 
@@ -1141,7 +1141,7 @@ bool WindowHostsWebContent(HWND window) {
 }
 
 // Resolve a bookmark under `pt` without `ElementFromPoint`, mirroring the tab
-// hit-testing approach (see the comment block above `FindTabHitResult`).
+// hit-testing approach (see the comment block above `FindTabAt`).
 // Every scan stays out of web content: the anchored subtrees have no content
 // branch, and the discovery walk is the chrome-only BFS.
 ComPtr<IUIAutomationElement>

@@ -18,8 +18,12 @@
 #include <unordered_map>
 #include <vector>
 
+#include "chromewindow.h"
 #include "com_initializer.h"
 #include "config.h"
+#include "debuglog.h"
+#include "keycombo.h"
+#include "userdatadir.h"
 #include "utils.h"
 
 namespace {

@@ -10,9 +10,9 @@
 #include <utility>
 #include <vector>
 
+#include "debuglog.h"
 #include "hooks.h"
 #include "localepak.h"
-#include "utils.h"
 #include "version.h"
 
 namespace {

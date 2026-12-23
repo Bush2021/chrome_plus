@@ -11,6 +11,7 @@
 #include <string_view>
 
 #include "config.h"
+#include "debuglog.h"
 #include "hooks.h"
 #include "update.h"
 #include "utils.h"
