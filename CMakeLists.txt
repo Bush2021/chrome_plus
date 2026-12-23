@@ -137,6 +137,7 @@ add_library(chrome_plus SHARED
   src/localepak.cc
   src/policies.cc
   src/portable.cc
+  src/postkey.cc
   src/tabbookmark.cc
   src/tabstrip.cc
   src/uia.cc

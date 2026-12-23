@@ -464,56 +464,6 @@ HWND GetChromeRootWindowAt(POINT pt) {
 
 namespace {
 
-INPUT MakeKeyInput(UINT key, bool key_up) {
-  INPUT input = {};
-  // `SendInput` takes physical buttons, so a logical left or right click has
-  // to be swapped back when the user swapped the mouse buttons.
-  const bool swapped = ::GetSystemMetrics(SM_SWAPBUTTON) != 0;
-  switch (key) {
-    case VK_LBUTTON:
-    case VK_RBUTTON:
-      input.type = INPUT_MOUSE;
-      if ((key == VK_LBUTTON) != swapped) {
-        input.mi.dwFlags = key_up ? MOUSEEVENTF_LEFTUP : MOUSEEVENTF_LEFTDOWN;
-      } else {
-        input.mi.dwFlags = key_up ? MOUSEEVENTF_RIGHTUP : MOUSEEVENTF_RIGHTDOWN;
-      }
-      input.mi.dwExtraInfo = GetMagicCode();
-      break;
-    case VK_MBUTTON:
-      input.type = INPUT_MOUSE;
-      input.mi.dwFlags = key_up ? MOUSEEVENTF_MIDDLEUP : MOUSEEVENTF_MIDDLEDOWN;
-      input.mi.dwExtraInfo = GetMagicCode();
-      break;
-    default:
-      input.type = INPUT_KEYBOARD;
-      input.ki.wVk = static_cast<WORD>(key);
-      input.ki.dwFlags = key_up ? KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP
-                                : KEYEVENTF_EXTENDEDKEY;
-      input.ki.dwExtraInfo = GetMagicCode();
-      break;
-  }
-  return input;
-}
-
-}  // namespace
-
-void SendKey(std::initializer_list<UINT> keys) {
-  std::vector<INPUT> inputs;
-  inputs.reserve(keys.size() * 2);
-  for (const UINT key : keys) {
-    inputs.push_back(MakeKeyInput(key, /*key_up=*/false));
-  }
-  // The last key goes up first, as a hand lets go. Alt or Shift going up while
-  // Enter is still down makes Windows switch the input language.
-  for (auto key = std::rbegin(keys); key != std::rend(keys); ++key) {
-    inputs.push_back(MakeKeyInput(*key, /*key_up=*/true));
-  }
-  ::SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
-}
-
-namespace {
-
 // Modifier keys mapping
 constexpr std::pair<std::wstring_view, UINT> kModifierKeys[] = {
     {L"shift", MOD_SHIFT},     {L"ctrl", MOD_CONTROL},

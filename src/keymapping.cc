@@ -10,6 +10,7 @@
 
 #include "config.h"
 #include "inputhook.h"
+#include "postkey.h"
 #include "utils.h"
 
 namespace {
@@ -112,7 +113,6 @@ void SendModifiers(const std::vector<WORD>& keys, bool key_up) {
         key == VK_RWIN) {
       input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
     }
-    input.ki.dwExtraInfo = GetMagicCode();
     inputs.emplace_back(input);
   }
   if (!inputs.empty()) {
@@ -140,7 +140,6 @@ void SendMappedKey(const KeyMapping& mapping) {
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = static_cast<WORD>(mapping.target_vk);
     input.ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
-    input.ki.dwExtraInfo = GetMagicCode();
     inputs.emplace_back(input);
   }
   {
@@ -148,7 +147,6 @@ void SendMappedKey(const KeyMapping& mapping) {
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = static_cast<WORD>(mapping.target_vk);
     input.ki.dwFlags = KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP;
-    input.ki.dwExtraInfo = GetMagicCode();
     inputs.emplace_back(input);
   }
   if (SendInput(static_cast<UINT>(inputs.size()), inputs.data(),
@@ -239,8 +237,7 @@ void CALLBACK TranslateTimerProc(HWND browser, UINT, UINT_PTR event_id, DWORD) {
   }
   KillTimer(browser, event_id);
   if (in_bubble) {
-    keybd_event(VK_RIGHT, 0, 0, 0);
-    keybd_event(VK_RIGHT, 0, KEYEVENTF_KEYUP, 0);
+    PostKey(VK_RIGHT, 0);
   }
   DebugLog(L"Translate key: {}",
            in_bubble ? L"started the translation" : L"no bubble opened");

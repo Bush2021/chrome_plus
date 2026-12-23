@@ -13,11 +13,6 @@
 #include <string_view>
 #include <vector>
 
-// Constants
-consteval uint32_t GetMagicCode() {
-  return 0x1603ABD9;
-}
-
 // Chrome command IDs
 // https://source.chromium.org/chromium/chromium/src/+/main:chrome/app/chrome_command_ids.h?q=chrome_command_ids.h&ss=chromium%2Fchromium%2Fsrc
 inline constexpr int IDC_NEW_TAB = 34014;
@@ -137,10 +132,6 @@ void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms = 0);
 [[nodiscard]] bool IsChromeWindow(HWND hwnd);
 // Returns nullptr when the window under `pt` is not part of Chrome.
 [[nodiscard]] HWND GetChromeRootWindowAt(POINT pt);
-
-// Presses `keys` in order, then releases them in reverse order. Mouse
-// buttons are sent as mouse input. Every event carries `GetMagicCode()`.
-void SendKey(std::initializer_list<UINT> keys);
 
 // Parse hotkey string like "Ctrl+Shift+A" into MAKELPARAM(modifiers, vk)
 // Supports modifiers: shift, ctrl/control, alt, win

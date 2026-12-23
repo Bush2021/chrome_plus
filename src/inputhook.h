@@ -29,6 +29,10 @@ bool IsKeyPressed(int vk);
 // within a click.
 bool IsPastDragDistance(POINT from, POINT to, HWND hwnd);
 
+// Has Chrome see `keys` (`MK_CONTROL`, `MK_SHIFT`) held for the mouse message
+// that a handler is looking at and passes on.
+void HoldKeysForMouse(WPARAM keys);
+
 void InstallInputHooks();
 
 #endif  // CHROME_PLUS_SRC_INPUTHOOK_H_

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <utility>
 #include <vector>
 
 #include "utils.h"
@@ -32,16 +33,17 @@ void InsertByPriority(std::vector<HandlerEntry<Handler>>& handlers,
 }
 
 // Whether a press repeats the one before it because the key is held.
-// `KF_REPEAT` can miss that: `SendKey` lets go of a key that the person still
-// holds, and Windows now and then forgets a held key. Another window can get
-// the person's release, so a press much later than a held key takes to repeat,
-// even while Chrome is busy, is a new one.
+// `KF_REPEAT` can miss that: a mapping to the same key with other modifiers
+// lets go of the key that the person still holds, and Windows now and then
+// forgets a held key. Another window can get the person's release, so a press
+// much later than a held key takes to repeat, even while Chrome is busy, is a
+// new one.
 bool IsRepeat(WPARAM vk, LPARAM lParam) {
   constexpr ULONGLONG kMaxRepeatDelayMs = 3000;
   static WPARAM last_vk = 0;
   static ULONGLONG last_down_ticks = 0;
   const WORD flags = HIWORD(lParam);
-  // `SendKey` sends keys without a scan code.
+  // `SendMappedKey` sends keys without a scan code.
   if (LOBYTE(flags) == 0) {
     return flags & KF_REPEAT;
   }
@@ -68,6 +70,9 @@ int GetWindowDpi(HWND hwnd) {
 
 HHOOK keyboard_hook = nullptr;
 HHOOK mouse_hook = nullptr;
+HHOOK message_hook = nullptr;
+
+WPARAM keys_for_mouse = 0;
 
 LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
   if (nCode == HC_ACTION) {
@@ -91,12 +96,6 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(mouse_hook, nCode, wParam, lParam);
   }
 
-  PMOUSEHOOKSTRUCT pmouse = reinterpret_cast<PMOUSEHOOKSTRUCT>(lParam);
-
-  if (pmouse->dwExtraInfo == GetMagicCode()) {
-    return CallNextHookEx(mouse_hook, nCode, wParam, lParam);
-  }
-
   for (const auto& entry : mouse_handlers) {
     if (entry.handler(wParam, lParam)) {
       return 1;
@@ -104,6 +103,18 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
   }
 
   return CallNextHookEx(mouse_hook, nCode, wParam, lParam);
+}
+
+// Windows calls this right after `MouseProc` lets a message through, and unlike
+// there the message can still be changed.
+LRESULT CALLBACK GetMessageProc(int nCode, WPARAM wParam, LPARAM lParam) {
+  if (nCode == HC_ACTION && wParam == PM_REMOVE && keys_for_mouse) {
+    auto* message = reinterpret_cast<MSG*>(lParam);
+    if (message->message >= WM_MOUSEFIRST && message->message <= WM_MOUSELAST) {
+      message->wParam |= std::exchange(keys_for_mouse, 0);
+    }
+  }
+  return CallNextHookEx(message_hook, nCode, wParam, lParam);
 }
 
 }  // namespace
@@ -119,6 +130,10 @@ void RegisterMouseHandler(MouseHandler handler, HandlerPriority priority) {
 
 bool IsKeyPressed(int vk) {
   return vk && (::GetKeyState(vk) & 0x8000) != 0;
+}
+
+void HoldKeysForMouse(WPARAM keys) {
+  keys_for_mouse = keys;
 }
 
 bool IsPastDragDistance(POINT from, POINT to, HWND hwnd) {
@@ -148,5 +163,10 @@ void InstallInputHooks() {
                                 GetCurrentThreadId());
   if (!mouse_hook) {
     DebugLog(L"Mouse hook failed: error {}", ::GetLastError());
+  }
+  message_hook = SetWindowsHookEx(WH_GETMESSAGE, GetMessageProc,
+                                  /*hmod=*/nullptr, GetCurrentThreadId());
+  if (!message_hook) {
+    DebugLog(L"Message hook failed: error {}", ::GetLastError());
   }
 }

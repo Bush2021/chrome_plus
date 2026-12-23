@@ -11,6 +11,7 @@
 #include "config.h"
 #include "hovertab.h"
 #include "inputhook.h"
+#include "postkey.h"
 #include "tabstrip.h"
 #include "uia.h"
 #include "utils.h"
@@ -32,8 +33,8 @@ struct Press {
   TabId tab;
   bool on_close_button = false;
   // Set once Chrome++ has acted on the press. Chrome gets no more messages of
-  // it, nor double-clicks that go on from it: quick clicks would close more
-  // tabs, or crash a Chrome with vertical tabs (#220).
+  // it, nor left or middle double-clicks that go on from it: quick clicks would
+  // close more tabs, or crash a Chrome with vertical tabs (#220).
   std::wstring_view done;
 };
 
@@ -240,8 +241,15 @@ bool HandleDoubleClick(const Press& press) {
   return true;
 }
 
+// Gives Chrome a mouse message at `pt`. Windows calls no mouse hook for it, and
+// neither the cursor nor another window can get in its way.
+void PostMouse(HWND hwnd, UINT message, WPARAM keys, POINT pt) {
+  ::ScreenToClient(hwnd, &pt);
+  ::PostMessageW(hwnd, message, keys, MAKELPARAM(pt.x, pt.y));
+}
+
 // Right-click to close tab (Hold Shift to show the original menu).
-bool HandleRightClick(const Press& press, POINT pt) {
+bool HandleRightClick(const Press& press, HWND hwnd, POINT pt) {
   if (IsKeyPressed(VK_SHIFT) || !config.IsRightClickClose()) {
     return false;
   }
@@ -256,9 +264,8 @@ bool HandleRightClick(const Press& press, POINT pt) {
     return false;
   }
   if (!ReplaceIfLast(CloseAt(pt, hit->id), L"Right-click", pt)) {
-    // The injected middle click carries `GetMagicCode()`, so `MouseProc`
-    // passes it to Chrome instead of handling it again.
-    SendKey({VK_MBUTTON});
+    PostMouse(hwnd, WM_MBUTTONDOWN, MK_MBUTTON, pt);
+    PostMouse(hwnd, WM_MBUTTONUP, 0, pt);
     DebugLog(L"Right-click at {}: sent a middle click to close the tab",
              PointText(pt));
   }
@@ -322,13 +329,12 @@ bool HandleDrag(const Press& press, POINT pt) {
 }
 
 // Open bookmarks in a new tab.
-bool HandleBookmark(const MOUSEHOOKSTRUCT* pmouse) {
+bool HandleBookmark(POINT pt) {
   const int mode = config.GetBookmarkNewTabMode();
   if (IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT) || mode == 0) {
     return false;
   }
 
-  const POINT pt = pmouse->pt;
   if (!IsOnBookmark(pt)) {
     LogPassedBookmark(pt, L"not a bookmark that opens a page");
     return false;
@@ -341,20 +347,13 @@ bool HandleBookmark(const MOUSEHOOKSTRUCT* pmouse) {
     return false;
   }
 
-  // The middle-click below carries no coordinates, so Windows fires it at the
-  // live cursor. The cursor can drift off `pt` between the mouse-up and this
-  // injection when the hand keeps moving after release, which in a vertical
-  // bookmark menu lands the click on the adjacent item. Re-anchor to the
-  // validated point so the click opens the bookmark that was actually under
-  // the cursor on release.
-  SetCursorPos(pt.x, pt.y);
-  if (mode == 1) {
-    SendKey({VK_SHIFT, VK_MBUTTON});
-  } else if (mode == 2) {
-    SendKey({VK_MBUTTON});
-  }
-  DebugLog(L"Bookmark at {}: sent a {}middle click", PointText(pt),
-           mode == 1 ? L"Shift+" : L"");
+  // Chrome opens it in a background tab with Ctrl held, and in front with Shift
+  // held too (`DispositionFromClick` in
+  // ui/base/window_open_disposition_utils.cc).
+  const bool in_front = mode == 1;
+  HoldKeysForMouse(in_front ? MK_CONTROL | MK_SHIFT : MK_CONTROL);
+  DebugLog(L"Bookmark at {}: made it a {}click", PointText(pt),
+           in_front ? L"Ctrl+Shift+" : L"Ctrl+");
   return true;
 }
 
@@ -404,8 +403,8 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       if (HandleDrag(left_press, pt)) {
         return false;
       }
-      if (HandleBookmark(pmouse)) {
-        return true;
+      if (HandleBookmark(pt)) {
+        return false;
       }
       if (!HandleCloseButton(left_press, pt)) {
         return false;
@@ -441,12 +440,8 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       middle_press.done = kAfterClose;
       return true;
 
-    case WM_RBUTTONDBLCLK:
-      if (!right_press.done.empty()) {
-        return Swallow(L"WM_RBUTTONDBLCLK", pt, right_press.done);
-      }
-      [[fallthrough]];
     case WM_RBUTTONDOWN:
+    case WM_RBUTTONDBLCLK:
       CancelHover();
       right_press = PressAt(pt, config.IsRightClickClose());
       return false;
@@ -455,15 +450,10 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
       right_press = {.point = pt};
       return false;
     case WM_RBUTTONUP:
-      if (right_press.done == kAfterWheel) {
-        // A quick second click opens the menu.
-        right_press = {};
-        return Swallow(L"WM_RBUTTONUP", pt, kAfterWheel);
-      }
       if (!right_press.done.empty()) {
         return Swallow(L"WM_RBUTTONUP", pt, right_press.done);
       }
-      if (!HandleRightClick(right_press, pt)) {
+      if (!HandleRightClick(right_press, pmouse->hwnd, pt)) {
         return false;
       }
       right_press.done = kAfterClose;
@@ -540,11 +530,7 @@ bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
-  if (mode == 1) {
-    SendKey({VK_MENU, VK_RETURN});
-  } else if (mode == 2) {
-    SendKey({VK_SHIFT, VK_MENU, VK_RETURN});
-  }
+  PostKey(VK_RETURN, mode == 1 ? MOD_ALT : MOD_SHIFT | MOD_ALT);
   DebugLog(L"Enter in the address bar: sent {}",
            mode == 1 ? L"Alt+Enter" : L"Shift+Alt+Enter");
   return true;
