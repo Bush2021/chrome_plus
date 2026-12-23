@@ -83,12 +83,6 @@ if(CHROME_PLUS_EFFECTIVE_BUILD_VERSION)
   endif()
 endif()
 
-option(
-  CHROME_PLUS_USE_VC_LTL
-  "Use VC-LTL for optimized configurations"
-  OFF
-)
-
 add_compile_definitions(
   UNICODE
   _UNICODE
@@ -188,39 +182,20 @@ target_link_options(chrome_plus PRIVATE
   LINKER:/MANIFEST:NO
 )
 
+# The Hybrid CRT: the Universal CRT comes from Windows 10, and only the rest of
+# the runtime, which Windows lacks, is linked in.
+# https://github.com/microsoft/WindowsAppSDK/blob/main/docs/Coding-Guidelines/HybridCRT.md
+target_link_options(chrome_plus PRIVATE
+  $<$<NOT:$<CONFIG:Debug>>:LINKER:/NODEFAULTLIB:libucrt.lib>
+  $<$<NOT:$<CONFIG:Debug>>:LINKER:/DEFAULTLIB:ucrt.lib>
+)
+# Drops the STL's SSE and AVX2 searches, about 20 KB that only long inputs gain
+# from.
+target_compile_definitions(chrome_plus PRIVATE _USE_STD_VECTOR_ALGORITHMS=0)
+
 set_target_properties(chrome_plus PROPERTIES OUTPUT_NAME version)
 
 set_property(
   TARGET detours chrome_plus
   PROPERTY INTERPROCEDURAL_OPTIMIZATION_MINSIZEREL TRUE
 )
-
-if(CHROME_PLUS_USE_VC_LTL)
-  include(FetchContent)
-  FetchContent_Declare(
-    vc_ltl
-    URL
-      "https://github.com/Chuyu-Team/VC-LTL5/releases/download/v5.3.1/VC-LTL-Binary.7z"
-    URL_HASH
-      "SHA256=7a18799ed3aa84a225610a5447a56bc534c5c98ccb8dec05caba0e3f633431ad"
-  )
-  FetchContent_MakeAvailable(vc_ltl)
-
-  set(VC_LTL_EnableCMakeInterface ON)
-  if(CHROME_PLUS_ARCH STREQUAL "x86")
-    set(LTLPlatform Win32)
-  else()
-    set(LTLPlatform "${CHROME_PLUS_ARCH}")
-  endif()
-  if(CHROME_PLUS_ARCH STREQUAL "arm64")
-    set(WindowsTargetPlatformMinVersion 10.0.10240.0)
-  else()
-    set(WindowsTargetPlatformMinVersion 6.0.6000.0)
-  endif()
-
-  include("${vc_ltl_SOURCE_DIR}/VC-LTL helper for cmake.cmake")
-  target_link_libraries(
-    chrome_plus
-    PRIVATE "$<$<CONFIG:Release,RelWithDebInfo,MinSizeRel>:VC_LTL>"
-  )
-endif()
