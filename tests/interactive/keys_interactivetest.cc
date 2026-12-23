@@ -174,6 +174,18 @@ TEST_F(KeysTest, BossKeyLeavesTheSoundOfAnotherChromeOn) {
   EXPECT_TRUE(other.Quit());
 }
 
+// A picture-in-picture video is such a window.
+TEST_F(KeysTest, BossKeyKeepsAWindowOnTop) {
+  Start(L"boss_key=F9\r\n", {L"One"});
+  ::SetWindowPos(window_, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+  Press(VK_F9);
+  ASSERT_TRUE(WaitUntil([&] { return !::IsWindowVisible(window_); }));
+  Press(VK_F9);
+  ASSERT_TRUE(WaitUntil([&] { return ::GetForegroundWindow() == window_; }));
+  std::this_thread::sleep_for(500ms);
+  EXPECT_TRUE(::GetWindowLongPtrW(window_, GWL_EXSTYLE) & WS_EX_TOPMOST);
+}
+
 TEST_F(KeysTest, KeyRunsACommand) {
   Start(L"[keymapping]\r\nF8=command:34014\r\n", {L"One"});
   Press(VK_F8);
