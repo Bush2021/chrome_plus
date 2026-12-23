@@ -87,6 +87,15 @@ void InteractiveTest::SetAnimations(bool on) {
                           reinterpret_cast<void*>(static_cast<INT_PTR>(on)), 0);
 }
 
+void InteractiveTest::LoadTwoKeyboardLayouts() {
+  ::LoadKeyboardLayoutW(L"00000409", KLF_NOTELLSHELL);
+  ::LoadKeyboardLayoutW(L"0000040c", KLF_NOTELLSHELL);
+}
+
+HKL InteractiveTest::KeyboardLayout() const {
+  return ::GetKeyboardLayout(::GetWindowThreadProcessId(window_, nullptr));
+}
+
 void InteractiveTest::TearDown() {
   if (HasFailure() && chrome_) {
     if (const std::optional<std::filesystem::path> artifacts = ArtifactsDir()) {
@@ -139,6 +148,7 @@ void InteractiveTest::StartWithUrls(std::wstring_view ini,
     if (WaitUntil([&] { return ::GetForegroundWindow() == window_; }, 2s)) {
       return true;
     }
+    std::cout << "In front of Chrome: " << ForegroundWindowText() << '\n';
     // Windows opens the Start menu by itself after a first sign-in.
     Press(VK_ESCAPE);
     if (const std::optional<POINT> point = UncoveredPagePoint(window_)) {

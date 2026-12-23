@@ -67,11 +67,16 @@ TEST_F(AddressBarTest, OpensInANewTab) {
 }
 
 TEST_F(AddressBarTest, OpensInABackgroundTab) {
+  LoadTwoKeyboardLayouts();
   Start(L"[tabs]\r\nopen_url_new_tab=2\r\n", {L"One"});
+  const HKL layout = KeyboardLayout();
   TypeAddress(L"data:text/html,<title>Typed</title>Typed");
   Press(VK_RETURN);
   EXPECT_TRUE(PagesBecome({"One", "Typed"}));
   EXPECT_TRUE(Selected().starts_with(L"One"));
+  // Chrome++ once let go of Shift and Alt before Enter, which switched the
+  // input language.
+  EXPECT_EQ(KeyboardLayout(), layout);
 }
 
 // Regression: #20

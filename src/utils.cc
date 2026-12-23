@@ -496,8 +496,10 @@ void SendKey(std::initializer_list<UINT> keys) {
   for (const UINT key : keys) {
     inputs.push_back(MakeKeyInput(key, /*key_up=*/false));
   }
-  for (const UINT key : keys) {
-    inputs.push_back(MakeKeyInput(key, /*key_up=*/true));
+  // The last key goes up first, as a hand lets go. Alt or Shift going up while
+  // Enter is still down makes Windows switch the input language.
+  for (auto key = std::rbegin(keys); key != std::rend(keys); ++key) {
+    inputs.push_back(MakeKeyInput(*key, /*key_up=*/true));
   }
   ::SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
 }

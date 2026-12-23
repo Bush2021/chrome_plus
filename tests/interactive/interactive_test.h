@@ -42,6 +42,12 @@ class InteractiveTest : public ChromeTest {
   // signs out.
   static void SetAnimations(bool on);
 
+  // Loads the layouts of two languages, between which Windows switches when Alt
+  // and Shift go up without another key.
+  static void LoadTwoKeyboardLayouts();
+  // The layout that Chrome's window uses.
+  HKL KeyboardLayout() const;
+
   // Starts Chrome with `ini` and a tab for each of `urls`, the last one
   // selected, and puts its window in front.
   void StartWithUrls(std::wstring_view ini,

@@ -129,7 +129,7 @@ void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms = 0);
 // Returns nullptr when the window under `pt` is not part of Chrome.
 [[nodiscard]] HWND GetChromeRootWindowAt(POINT pt);
 
-// Presses `keys` in order, then releases them in the same order. Mouse
+// Presses `keys` in order, then releases them in reverse order. Mouse
 // buttons are sent as mouse input. Every event carries `GetMagicCode()`.
 void SendKey(std::initializer_list<UINT> keys);
 

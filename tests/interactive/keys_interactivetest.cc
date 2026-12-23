@@ -78,6 +78,25 @@ TEST_F(KeysTest, KeyMappingKeepsAHeldModifierForTheNextPress) {
   EXPECT_TRUE(PagesBecome({"Keys:F2,F2,"}));
 }
 
+TEST_F(KeysTest, KeyMappingWithAltAndShiftKeepsTheInputLanguage) {
+  LoadTwoKeyboardLayouts();
+  StartWithUrls(
+      L"[keymapping]\r\nAlt+Shift+F8=F2\r\nAlt+Shift+F9=command:34014\r\nF7="
+      L"Alt+Shift+F6\r\n",
+      {KeyLogPage()});
+  Click(PagePoint());
+  const HKL layout = KeyboardLayout();
+  Press({VK_MENU, VK_SHIFT}, VK_F8);
+  EXPECT_TRUE(PagesBecome({"Keys:F2,"}));
+  EXPECT_EQ(KeyboardLayout(), layout) << "to a key";
+  Press(VK_F7);
+  EXPECT_TRUE(PagesBecome({"Keys:F2,F6,"}));
+  EXPECT_EQ(KeyboardLayout(), layout) << "from a key";
+  Press({VK_MENU, VK_SHIFT}, VK_F9);
+  EXPECT_TRUE(WaitUntil([&] { return Pages().size() == 2; }));
+  EXPECT_EQ(KeyboardLayout(), layout) << "to a command";
+}
+
 TEST_F(KeysTest, BossKeyHidesAndShowsChrome) {
   Start(L"boss_key=Ctrl+Alt+Shift+F12\r\n", {L"One"});
   Press({VK_CONTROL, VK_MENU, VK_SHIFT}, VK_F12);

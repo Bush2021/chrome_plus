@@ -456,7 +456,7 @@ bool HandleBookmark(const MOUSEHOOKSTRUCT* pmouse) {
   // the cursor on release.
   SetCursorPos(pt.x, pt.y);
   if (mode == 1) {
-    SendKey({VK_MBUTTON, VK_SHIFT});
+    SendKey({VK_SHIFT, VK_MBUTTON});
   } else if (mode == 2) {
     SendKey({VK_MBUTTON});
   }
