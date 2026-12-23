@@ -622,8 +622,9 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
-  if (!(wParam == 'W' && IsKeyPressed(VK_CONTROL) && !IsKeyPressed(VK_SHIFT)) &&
-      !(wParam == VK_F4 && IsKeyPressed(VK_CONTROL))) {
+  // AltGr holds down Ctrl and Alt: with W it types a letter on some layouts.
+  if ((wParam != 'W' && wParam != VK_F4) || !IsKeyPressed(VK_CONTROL) ||
+      IsKeyPressed(VK_SHIFT) || IsKeyPressed(VK_MENU)) {
     return false;
   }
 

@@ -186,6 +186,16 @@ TEST_F(TabsTest, KeepsTheLastTabOnQuickCtrlW) {
   EXPECT_TRUE(IsReplaced("Only"));
 }
 
+// AltGr+W types å on this layout, and AltGr holds down Ctrl.
+TEST_F(TabsTest, AltGrWTypesALetterInTheLastTab) {
+  StartWithUrls(L"", {KeyLogPage()});
+  UseKeyboardLayout(L"00020409");  // United States-International
+  Click(PagePoint());
+  Press({VK_RMENU}, 'W');
+  EXPECT_TRUE(WaitUntil([&] { return Selected().starts_with(L"Keys:å,"); }));
+  EXPECT_TRUE(PagesStay(Pages()));
+}
+
 // Chrome++ once took each repeat of the held key for a press, and replaced the
 // last tab after Chrome had closed the other one.
 TEST_F(TabsTest, HeldCtrlWClosesOneTab) {

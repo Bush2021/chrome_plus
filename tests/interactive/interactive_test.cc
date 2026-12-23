@@ -96,6 +96,13 @@ HKL InteractiveTest::KeyboardLayout() const {
   return ::GetKeyboardLayout(::GetWindowThreadProcessId(window_, nullptr));
 }
 
+void InteractiveTest::UseKeyboardLayout(const wchar_t* id) const {
+  const HKL layout = ::LoadKeyboardLayoutW(id, KLF_NOTELLSHELL);
+  ::PostMessageW(window_, WM_INPUTLANGCHANGEREQUEST, 0,
+                 reinterpret_cast<LPARAM>(layout));
+  EXPECT_TRUE(WaitUntil([&] { return KeyboardLayout() == layout; }));
+}
+
 void InteractiveTest::TearDown() {
   if (HasFailure() && chrome_) {
     if (const std::optional<std::filesystem::path> artifacts = ArtifactsDir()) {

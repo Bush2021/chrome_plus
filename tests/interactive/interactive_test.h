@@ -47,6 +47,8 @@ class InteractiveTest : public ChromeTest {
   static void LoadTwoKeyboardLayouts();
   // The layout that Chrome's window uses.
   HKL KeyboardLayout() const;
+  // Makes Chrome's window use the layout `id`, as the input switcher does.
+  void UseKeyboardLayout(const wchar_t* id) const;
 
   // Starts Chrome with `ini` and a tab for each of `urls`, the last one
   // selected, and puts its window in front.
