@@ -78,6 +78,28 @@ TEST_F(KeysTest, KeyMappingKeepsAHeldModifierForTheNextPress) {
   EXPECT_TRUE(PagesBecome({"Keys:F2,F2,"}));
 }
 
+// Chrome++ once let go of the left key and pressed it again, which left it
+// stuck after the person had let go of the right one.
+TEST_F(KeysTest, KeyMappingTakesTheRightModifierKeys) {
+  StartWithUrls(
+      L"[keymapping]\r\nCtrl+Q=F2\r\nShift+F8=F6\r\n",
+      {Page(L"Keys:",
+            L"<script>addEventListener('keydown', e => { if (e.key[0] "
+            L"== 'F') document.title += (e.ctrlKey ? 'Ctrl' : '') + "
+            L"(e.shiftKey ? 'Shift' : '') + e.key + ','; });"
+            L"</script>")});
+  Click(PagePoint());
+  Press({VK_RCONTROL}, 'Q');
+  EXPECT_TRUE(PagesBecome({"Keys:F2,"}));
+  EXPECT_FALSE(::GetAsyncKeyState(VK_CONTROL) & 0x8000);
+  Press({VK_RSHIFT}, VK_F8);
+  EXPECT_TRUE(PagesBecome({"Keys:F2,F6,"}));
+  EXPECT_FALSE(::GetAsyncKeyState(VK_SHIFT) & 0x8000);
+  for (WORD key : {VK_LCONTROL, VK_LSHIFT}) {
+    KeyUp(key);
+  }
+}
+
 TEST_F(KeysTest, KeyMappingWithAltAndShiftKeepsTheInputLanguage) {
   LoadTwoKeyboardLayouts();
   StartWithUrls(

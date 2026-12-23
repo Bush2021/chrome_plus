@@ -60,64 +60,75 @@ bool CheckModifiers(UINT modifiers) {
          no_extra_ctrl && no_extra_alt && no_extra_win;
 }
 
-void AddModifierInput(std::vector<INPUT>& inputs, WORD vk, bool key_up) {
-  INPUT input = {};
-  input.type = INPUT_KEYBOARD;
-  input.ki.wVk = vk;
-  input.ki.dwFlags = key_up ? KEYEVENTF_KEYUP : 0;
-  input.ki.dwExtraInfo = GetMagicCode();
-  inputs.emplace_back(input);
+struct ModifierKeys {
+  UINT modifier;
+  WORD left;
+  WORD right;
+};
+constexpr ModifierKeys kModifierKeys[] = {
+    {MOD_CONTROL, VK_LCONTROL, VK_RCONTROL},
+    {MOD_SHIFT, VK_LSHIFT, VK_RSHIFT},
+    {MOD_ALT, VK_LMENU, VK_RMENU},
+    {MOD_WIN, VK_LWIN, VK_RWIN},
+};
+
+std::vector<WORD> GetLeftKeys(UINT modifiers) {
+  std::vector<WORD> keys;
+  for (const auto& [modifier, left, right] : kModifierKeys) {
+    if (modifiers & modifier) {
+      keys.push_back(left);
+    }
+  }
+  return keys;
 }
 
-void SendModifiers(UINT modifiers, bool key_up) {
+// The keys that hold `modifiers` down now. To let go of the left key doesn't
+// release the right one, and to press the left key again for a right one leaves
+// it stuck after the person lets go.
+std::vector<WORD> GetHeldKeys(UINT modifiers) {
+  std::vector<WORD> keys;
+  for (const auto& [modifier, left, right] : kModifierKeys) {
+    if (!(modifiers & modifier)) {
+      continue;
+    }
+    for (const WORD key : {left, right}) {
+      if (::GetAsyncKeyState(key) & 0x8000) {
+        keys.push_back(key);
+      }
+    }
+  }
+  return keys;
+}
+
+void SendModifiers(const std::vector<WORD>& keys, bool key_up) {
   std::vector<INPUT> inputs;
-
-  if (modifiers & MOD_CONTROL) {
-    AddModifierInput(inputs, VK_CONTROL, key_up);
+  for (const WORD key : keys) {
+    INPUT input = {};
+    input.type = INPUT_KEYBOARD;
+    input.ki.wVk = key;
+    input.ki.dwFlags = key_up ? KEYEVENTF_KEYUP : 0;
+    if (key == VK_RCONTROL || key == VK_RMENU || key == VK_LWIN ||
+        key == VK_RWIN) {
+      input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
+    }
+    input.ki.dwExtraInfo = GetMagicCode();
+    inputs.emplace_back(input);
   }
-  if (modifiers & MOD_SHIFT) {
-    AddModifierInput(inputs, VK_SHIFT, key_up);
-  }
-  if (modifiers & MOD_ALT) {
-    AddModifierInput(inputs, VK_MENU, key_up);
-  }
-  if (modifiers & MOD_WIN) {
-    AddModifierInput(inputs, VK_LWIN, key_up);
-  }
-
   if (!inputs.empty()) {
     SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
   }
 }
 
-UINT GetAsyncHeldModifiers(UINT modifiers) {
-  UINT held_modifiers = 0;
-  if ((modifiers & MOD_CONTROL) && (GetAsyncKeyState(VK_CONTROL) & 0x8000)) {
-    held_modifiers |= MOD_CONTROL;
-  }
-  if ((modifiers & MOD_SHIFT) && (GetAsyncKeyState(VK_SHIFT) & 0x8000)) {
-    held_modifiers |= MOD_SHIFT;
-  }
-  if ((modifiers & MOD_ALT) && (GetAsyncKeyState(VK_MENU) & 0x8000)) {
-    held_modifiers |= MOD_ALT;
-  }
-  if ((modifiers & MOD_WIN) && ((GetAsyncKeyState(VK_LWIN) & 0x8000) ||
-                                (GetAsyncKeyState(VK_RWIN) & 0x8000))) {
-    held_modifiers |= MOD_WIN;
-  }
-  return held_modifiers;
-}
-
 void SendMappedKey(const KeyMapping& mapping) {
-  // - to_release: source has but target doesn't (user is holding, need to
-  // release)
+  // - to_release: source has but target doesn't, and the user still holds
   // - to_press: target has but source doesn't (need to press)
-  const UINT to_release = mapping.source_modifiers & ~mapping.target_modifiers;
-  const UINT to_press = mapping.target_modifiers & ~mapping.source_modifiers;
   // Snapshot before SendInput. Injected key-up events update the asynchronous
   // state later, so querying it after injection races the raw input thread.
   // https://devblogs.microsoft.com/oldnewthing/20140213-00/?p=1773
-  const UINT to_restore = GetAsyncHeldModifiers(to_release);
+  const std::vector<WORD> to_release =
+      GetHeldKeys(mapping.source_modifiers & ~mapping.target_modifiers);
+  const std::vector<WORD> to_press =
+      GetLeftKeys(mapping.target_modifiers & ~mapping.source_modifiers);
 
   SendModifiers(to_release, true);
   SendModifiers(to_press, false);
@@ -147,18 +158,17 @@ void SendMappedKey(const KeyMapping& mapping) {
   // Release modifiers we pressed
   SendModifiers(to_press, true);
 
-  // Restore modifiers we released (if user still holding them)
-  SendModifiers(to_restore, false);
+  // Restore modifiers we released
+  SendModifiers(to_release, false);
 }
 
 void ExecuteMappedCommand(const KeyMapping& mapping) {
   // For commands, we need to release source modifiers temporarily
-  const UINT to_release = mapping.source_modifiers;
-  const UINT to_restore = GetAsyncHeldModifiers(to_release);
+  const std::vector<WORD> to_release = GetHeldKeys(mapping.source_modifiers);
 
   SendModifiers(to_release, true);
   ExecuteCommand(mapping.target_command);
-  SendModifiers(to_restore, false);
+  SendModifiers(to_release, false);
 }
 
 bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
