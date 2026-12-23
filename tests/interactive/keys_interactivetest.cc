@@ -100,6 +100,20 @@ TEST_F(KeysTest, KeyMappingTakesTheRightModifierKeys) {
   }
 }
 
+// Chrome does these once however long their own keys are held.
+TEST_F(KeysTest, HeldKeyOpensOneTab) {
+  Start(L"[keymapping]\r\nF8=command:34014\r\nF9=Ctrl+T\r\n", {L"One"});
+  for (size_t tabs = 2; WORD key : {VK_F8, VK_F9}) {
+    for (int i = 0; i < 5; ++i) {
+      KeyDown(key);
+    }
+    KeyUp(key);
+    EXPECT_TRUE(WaitUntil([&] { return Pages().size() == tabs; }));
+    std::this_thread::sleep_for(1s);
+    EXPECT_EQ(Pages().size(), tabs++);
+  }
+}
+
 TEST_F(KeysTest, KeyMappingWithAltAndShiftKeepsTheInputLanguage) {
   LoadTwoKeyboardLayouts();
   StartWithUrls(

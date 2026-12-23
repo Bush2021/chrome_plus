@@ -24,8 +24,16 @@ inline constexpr int IDC_NEW_TAB = 34014;
 inline constexpr int IDC_CLOSE_TAB = 34015;
 inline constexpr int IDC_SELECT_NEXT_TAB = 34016;
 inline constexpr int IDC_SELECT_PREVIOUS_TAB = 34017;
+inline constexpr int IDC_MOVE_TAB_NEXT = 34032;
+inline constexpr int IDC_MOVE_TAB_PREVIOUS = 34033;
+inline constexpr int IDC_CYCLE_TO_NEXT_TAB = 34062;
+inline constexpr int IDC_CYCLE_TO_PREV_TAB = 34063;
 inline constexpr int IDC_SHOW_TRANSLATE = 35009;
 inline constexpr int IDC_WINDOW_CLOSE_OTHER_TABS = 35023;
+inline constexpr int IDC_FIND_NEXT = 37001;
+inline constexpr int IDC_FIND_PREVIOUS = 37002;
+inline constexpr int IDC_FOCUS_NEXT_PANE = 39004;
+inline constexpr int IDC_FOCUS_PREVIOUS_PANE = 39005;
 
 // Global constants - use functions to avoid static initialization order issues
 // Returns the path of this process's executable, empty when it can't be read.

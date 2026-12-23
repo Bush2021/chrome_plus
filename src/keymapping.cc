@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <string>
 #include <string_view>
@@ -171,6 +172,26 @@ void ExecuteMappedCommand(const KeyMapping& mapping) {
   SendModifiers(to_release, false);
 }
 
+// Whether holding the mapped key repeats what it does. Chrome repeats only
+// these commands (`kRepeatableCommandIds` in
+// chrome/browser/ui/accelerator_table.cc). A key that is sent for a repeat
+// looks like a new press to Chrome, so those that open or close tabs and
+// windows would do it over and over.
+bool RepeatsWhileHeld(const KeyMapping& mapping) {
+  if (mapping.target_command != 0) {
+    constexpr int kRepeatableCommands[] = {
+        IDC_FIND_NEXT,           IDC_FIND_PREVIOUS,       IDC_FOCUS_NEXT_PANE,
+        IDC_FOCUS_PREVIOUS_PANE, IDC_MOVE_TAB_NEXT,       IDC_MOVE_TAB_PREVIOUS,
+        IDC_SELECT_NEXT_TAB,     IDC_SELECT_PREVIOUS_TAB, IDC_CYCLE_TO_NEXT_TAB,
+        IDC_CYCLE_TO_PREV_TAB,
+    };
+    return std::ranges::contains(kRepeatableCommands, mapping.target_command);
+  }
+  constexpr UINT kOpenOrCloseKeys[] = {'N', 'T', 'W', VK_F4};
+  return !(mapping.target_modifiers & (MOD_CONTROL | MOD_ALT)) ||
+         !std::ranges::contains(kOpenOrCloseKeys, mapping.target_vk);
+}
+
 bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
   if (lParam & 0x80000000) {
     return false;
@@ -185,6 +206,9 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
   for (const auto& mapping : key_mappings) {
     if (wParam == mapping.source_vk &&
         CheckModifiers(mapping.source_modifiers)) {
+      if ((HIWORD(lParam) & KF_REPEAT) && !RepeatsWhileHeld(mapping)) {
+        return true;
+      }
       DebugLog(L"Key mapping {}={}", mapping.entry->first,
                mapping.entry->second);
       if (mapping.target_command != 0) {
