@@ -44,8 +44,11 @@ BOOL CALLBACK SearchChromeWindow(HWND hwnd, LPARAM lparam) {
   return true;
 }
 
-std::vector<DWORD> GetAppPids() {
+// This browser and the processes it started, one of which plays its sound.
+// Another Chrome that runs is not the one to hide.
+std::vector<DWORD> GetBrowserPids() {
   std::vector<DWORD> pids;
+  const DWORD browser_pid = GetCurrentProcessId();
   const std::wstring exe_name =
       std::filesystem::path(GetExePath()).filename().wstring();
 
@@ -59,7 +62,9 @@ std::vector<DWORD> GetAppPids() {
 
   if (Process32FirstW(snapshot, &pe32)) {
     do {
-      if (_wcsicmp(pe32.szExeFile, exe_name.c_str()) == 0) {
+      if ((pe32.th32ProcessID == browser_pid ||
+           pe32.th32ParentProcessID == browser_pid) &&
+          _wcsicmp(pe32.szExeFile, exe_name.c_str()) == 0) {
         pids.emplace_back(pe32.th32ProcessID);
       }
     } while (Process32NextW(snapshot, &pe32));
@@ -181,7 +186,7 @@ void MuteProcess(const std::vector<DWORD>& pids,
 }
 
 void HideAndShow() {
-  auto chrome_pids = GetAppPids();
+  auto chrome_pids = GetBrowserPids();
   if (!is_hide) {
     original_mute_states.clear();
     EnumWindows(SearchChromeWindow, 0);

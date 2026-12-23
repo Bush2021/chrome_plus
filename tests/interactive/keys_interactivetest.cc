@@ -155,6 +155,25 @@ TEST_F(KeysTest, BossKeyMutesChromeOnlyWhileHidden) {
   EXPECT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{false}; }));
 }
 
+TEST_F(KeysTest, BossKeyLeavesTheSoundOfAnotherChromeOn) {
+  TestChrome other(L"AnotherChrome");
+  ASSERT_EQ(other.Install(), "");
+  other.WriteIni();
+  other.Launch(std::wstring(kAllowSound) + L" " + SoundPage());
+  if (!MutedSounds(other)) {
+    GTEST_SKIP() << "This computer has no sound device.";
+  }
+  using Muted = std::vector<bool>;
+  ASSERT_TRUE(WaitUntil([&] { return MutedSounds(other) == Muted{false}; }));
+  StartWithUrls(L"boss_key=F9\r\n", {SoundPage()}, kAllowSound);
+  ASSERT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{false}; }));
+  Press(VK_F9);
+  EXPECT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{true}; }));
+  EXPECT_EQ(MutedSounds(other), Muted{false});
+  Press(VK_F9);
+  EXPECT_TRUE(other.Quit());
+}
+
 TEST_F(KeysTest, KeyRunsACommand) {
   Start(L"[keymapping]\r\nF8=command:34014\r\n", {L"One"});
   Press(VK_F8);
