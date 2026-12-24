@@ -320,6 +320,15 @@ TEST_F(TabsTest, HeldCtrlWReachesThePageInFullscreen) {
   EXPECT_TRUE(PagesBecome({"5", "Other"}));
 }
 
+// The person still holds W when Chrome gets the one of Ctrl+W.
+TEST_F(TabsTest, CtrlWMappedFromTheSameLetterClosesTabs) {
+  Start(L"[keymapping]\r\nAlt+W=Ctrl+W\r\n", {L"One", L"Two"});
+  Press({VK_MENU}, 'W');
+  ASSERT_TRUE(PagesBecome({"One"}));
+  Press({VK_MENU}, 'W');
+  EXPECT_TRUE(IsReplaced("One"));
+}
+
 // Chrome closes no tab then, but Chrome++ once took the one under the release
 // for closed, and the next Ctrl+W replaced the last tab.
 TEST_F(TabsTest, MiddleClickReleasedOnAnotherTabClosesNone) {

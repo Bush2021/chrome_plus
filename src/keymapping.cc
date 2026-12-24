@@ -132,20 +132,17 @@ void SendMappedKey(const KeyMapping& mapping) {
   SendModifiers(to_release, true);
   SendModifiers(to_press, false);
 
-  std::vector<INPUT> inputs;
-  {
-    INPUT input = {};
-    input.type = INPUT_KEYBOARD;
-    input.ki.wVk = static_cast<WORD>(mapping.target.vk);
-    input.ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
-    inputs.emplace_back(input);
-  }
-  {
-    INPUT input = {};
-    input.type = INPUT_KEYBOARD;
-    input.ki.wVk = static_cast<WORD>(mapping.target.vk);
-    input.ki.dwFlags = KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP;
-    inputs.emplace_back(input);
+  INPUT press = {};
+  press.type = INPUT_KEYBOARD;
+  press.ki.wVk = static_cast<WORD>(mapping.target.vk);
+  press.ki.dwFlags = KEYEVENTF_EXTENDEDKEY;
+  INPUT release = press;
+  release.ki.dwFlags |= KEYEVENTF_KEYUP;
+  std::vector<INPUT> inputs = {press, release};
+  // Windows would mark the press as a repeat of the key that the person still
+  // holds, and Chrome ignores a repeated Ctrl+W.
+  if (mapping.source.vk == mapping.target.vk) {
+    inputs.insert(inputs.begin(), release);
   }
   if (SendInput(static_cast<UINT>(inputs.size()), inputs.data(),
                 sizeof(INPUT)) > 0) {
