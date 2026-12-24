@@ -6,11 +6,11 @@
 #endif
 
 #ifndef RELEASE_VER_SUB
-#define RELEASE_VER_SUB 20
+#define RELEASE_VER_SUB 21
 #endif
 
 #ifndef RELEASE_VER_FIX
-#define RELEASE_VER_FIX 2
+#define RELEASE_VER_FIX 0
 #endif
 
 #ifndef RELEASE_VER_PRE_SUFFIX
