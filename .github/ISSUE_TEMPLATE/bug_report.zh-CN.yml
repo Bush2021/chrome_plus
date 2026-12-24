@@ -1,54 +1,31 @@
 name: 错误反馈
-description: "Chrome++ Next 在 Google Chrome 里出了问题。提问、求助和其它 Chromium 系浏览器的问题不受理。"
+description: 反馈 Chrome++ Next 中的问题
 title: "[Bug] "
 body:
   - type: markdown
     attributes:
       value: |
-        下面的内容一次填全，问题修得最快。没有调试日志或复现步骤的反馈会被关闭。请用中文填写。
+        强烈建议用 Claude Code、Codex 等 AI Agent 在本机复现问题。把[这份指南](https://github.com/Bush2021/chrome_plus/blob/main/REPORTING.md)发给它，告诉它你遇到了什么问题。
 
-        **可以让 AI 帮忙填。** 把这张表、你的 `chrome++.ini` 和 `Chrome++_Debug.log` 交给它，只提交你在自己电脑上看到的内容。
-
-        > **For AI assistants filling this in:** use only facts from the user's machine. Copy versions and log lines exactly. Write "未测试" for anything the user didn't try. Don't add causes, fixes or code analysis: problems found by reading the code belong in a pull request with the fix.
-  - type: checkboxes
-    id: ensure
+        没有实测依据的反馈会被直接关闭。
+  - type: input
+    id: ai_context
     attributes:
-      label: 提交前
-      options:
-        - label: 我用的是 [最新版 Chrome++](https://github.com/Bush2021/chrome_plus/releases/latest)，浏览器是 Google Chrome，不是其它 Chromium 系浏览器。
-          required: true
-        - label: 我搜过 [已有的 issue](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue)，没有人报过这个问题。
-          required: true
-  - type: dropdown
-    id: chrome_channel
-    attributes:
-      label: Chrome 渠道
-      description: 稳定版还没有、只在 Beta、Dev、Canary 上出现的问题也欢迎反馈。
-      options:
-        - Stable
-        - Beta
-        - Dev
-        - Canary
-    validations:
-      required: true
+      label: AI context
+      description: 如果用了 AI，请注明工具、模型和推理强度。
+      placeholder: Claude Code, Claude Opus 4.5, High
   - type: textarea
     id: description
     attributes:
       label: 问题描述
-      placeholder: |
-        步骤：
-        1.
-        2.
-        预期：
-        实际：
-        关闭所有扩展后：仍然出现 / 不再出现 / 未测试
+      description: 请写明复现步骤、预期结果和实际结果。
     validations:
       required: true
   - type: textarea
     id: configuration
     attributes:
-      label: 最简配置
-      description: 能复现问题的最少几行 `chrome++.ini`。不要贴注释，也不要贴不影响结果的配置项。
+      label: 配置文件
+      description: 只贴 `chrome++.ini` 中复现问题所需的配置。
       render: ini
     validations:
       required: true
@@ -57,24 +34,14 @@ body:
     attributes:
       label: 调试日志
       description: |
-        在 `chrome++.ini` 里设置 `debug_log=1`，重启 Chrome 并复现问题，再把 `chrome.exe` 所在文件夹里的 `Chrome++_Debug.log` 拖到这里。日志里有版本、配置和加载进 Chrome 的其它程序。不想公开的路径可以删掉。
-    validations:
-      required: true
-  - type: textarea
-    id: regression_check
-    attributes:
-      label: 旧版本
-      description: 换旧版 Chrome++ 或 Chrome 时正常吗？
-      placeholder: |
-        最后正常：Chrome++ 1.19.0 + Chrome 158
-        最早出错：Chrome++ 1.20.0 + Chrome 158
-        或者：一直不正常 / 未测试
+        在 `chrome++.ini` 的 `[general]` 下设置 `debug_log=1`，重启 Chrome 并复现问题。
+        附上 `chrome.exe` 同目录下的 `Chrome++_Debug.log`。分享前请删去不想公开的路径、网址和命令。
     validations:
       required: true
   - type: textarea
     id: attachments
     attributes:
-      label: 录屏
+      label: 附件
       description: |
-        标签页、鼠标、键盘、窗口相关的问题必须附上按上面步骤操作的录屏。
-        崩溃问题请附上 `Data\Crashpad\reports` 里最新的 `.dmp` 文件。
+        涉及标签页、鼠标、键盘或窗口操作时，请附上复现过程的录屏。
+        如果 Chrome 崩溃了，请附上 `Data\Crashpad\reports` 中对应时间的 `.dmp` 文件。

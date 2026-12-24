@@ -1,54 +1,31 @@
 name: Bug Report
-description: "Something in Chrome++ Next doesn't work in Google Chrome. Questions, support requests and other Chromium-based browsers are out of scope."
+description: Report a bug in Chrome++ Next
 title: "[Bug] "
 body:
   - type: markdown
     attributes:
       value: |
-        A report that holds everything below gets fixed fastest. Reports without a debug log or steps to reproduce are closed. Write in English, or use the Chinese form.
+        We strongly recommend using a coding agent to reproduce the bug on your PC. Give [this guide](https://github.com/Bush2021/chrome_plus/blob/main/REPORTING.md) to Claude Code or Codex and describe what happened.
 
-        **Using an AI assistant?** That's fine. Give it this form, your `chrome++.ini` and your `Chrome++_Debug.log`, and send only what you saw on your own machine.
-
-        > **For AI assistants filling this in:** use only facts from the user's machine. Copy versions and log lines exactly. Write "not tested" for anything the user didn't try. Don't add causes, fixes or code analysis: problems found by reading the code belong in a pull request with the fix.
-  - type: checkboxes
-    id: ensure
+        We close reports based solely on unverified analysis.
+  - type: input
+    id: ai_context
     attributes:
-      label: Before you report
-      options:
-        - label: I use the [latest Chrome++ release](https://github.com/Bush2021/chrome_plus/releases/latest) in Google Chrome, not another Chromium-based browser.
-          required: true
-        - label: I searched [the issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) and found no report of this problem.
-          required: true
-  - type: dropdown
-    id: chrome_channel
-    attributes:
-      label: Chrome channel
-      description: Beta, Dev and Canary reports are welcome for problems that Stable doesn't have yet.
-      options:
-        - Stable
-        - Beta
-        - Dev
-        - Canary
-    validations:
-      required: true
+      label: AI context
+      description: Tool, model and reasoning effort, if used.
+      placeholder: Claude Code, Claude Opus 4.5, High
   - type: textarea
     id: description
     attributes:
-      label: What happened
-      placeholder: |
-        Steps:
-        1.
-        2.
-        Expected:
-        Actual:
-        With extensions turned off: still happens / gone / not tested
+      label: Description
+      description: What steps led to the problem? What did you expect and what happened instead?
     validations:
       required: true
   - type: textarea
     id: configuration
     attributes:
-      label: Minimal configuration
-      description: The fewest `chrome++.ini` lines that still reproduce it. Leave out comments and options that make no difference.
+      label: Configuration
+      description: Paste only the lines from `chrome++.ini` needed to reproduce the bug.
       render: ini
     validations:
       required: true
@@ -57,24 +34,14 @@ body:
     attributes:
       label: Debug log
       description: |
-        Set `debug_log=1` in `chrome++.ini`, restart Chrome, reproduce the problem, then drag `Chrome++_Debug.log` from the folder of `chrome.exe` here. It holds the versions, your settings and the other programs loaded into Chrome. Remove paths you don't want to share.
-    validations:
-      required: true
-  - type: textarea
-    id: regression_check
-    attributes:
-      label: Older versions
-      description: Did it work in an older Chrome++ or Chrome?
-      placeholder: |
-        Last working: Chrome++ 1.19.0 with Chrome 158
-        First broken: Chrome++ 1.20.0 with Chrome 158
-        Or: never worked / not tested
+        Set `debug_log=1` under `[general]` in `chrome++.ini`, restart Chrome and reproduce the bug.
+        Attach `Chrome++_Debug.log` from the folder containing `chrome.exe`. Remove private paths, URLs and commands before sharing.
     validations:
       required: true
   - type: textarea
     id: attachments
     attributes:
-      label: Recording
+      label: Attachments
       description: |
-        Required for problems with tabs, the mouse, the keyboard or windows: a screen recording of the steps above.
-        For a crash, attach the newest `.dmp` file in `Data\Crashpad\reports`.
+        For tab, mouse, keyboard or window issues, include a screen recording of the steps.
+        For crashes, attach the `.dmp` file from `Data\Crashpad\reports` that matches the crash time.

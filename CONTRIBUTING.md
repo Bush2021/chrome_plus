@@ -2,20 +2,23 @@
 
 ## Reporting a bug
 
-Use the bug report form, in English or Chinese. It asks for a debug log: set `debug_log=1` in `chrome++.ini`, restart Chrome, reproduce the problem and attach `Chrome++_Debug.log` from the folder of `chrome.exe`.
+We support Google Chrome on Windows, including regressions in Beta, Dev and Canary. Try the [latest Chrome++ Next release](https://github.com/Bush2021/chrome_plus/releases/latest) and [search existing issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) first.
 
-Only Google Chrome is supported: Stable, and problems that appear in Beta, Dev or Canary first. Reports about other Chromium-based browsers, questions and support requests are closed.
+We strongly recommend giving [the reporting guide](REPORTING.md) to a coding agent that can run Chrome on your PC. You can also follow it yourself. Use the [English](https://github.com/Bush2021/chrome_plus/issues/new?template=bug_report.yml) or [Chinese](https://github.com/Bush2021/chrome_plus/issues/new?template=bug_report.zh-CN.yml) form.
 
-A report needs something you saw on your own machine. Problems found only by reading the code belong in a pull request with the fix.
+Include the steps, the smallest configuration that reproduces the problem and the debug log from that run. Record tab, mouse, keyboard and window problems. For a crash, include the matching dump.
+
+We close incomplete reports, support requests and reports based solely on unverified analysis. If you found a problem by reading the code but can't reproduce it, you can submit a fix in a pull request.
+
+## Feature requests
+
+Check [chrome++.ini](src/chrome++.ini) and [existing issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) first. In English, describe what you want to do and where Chrome or an extension falls short.
 
 ## Using AI
 
-AI is welcome for reports and code, and you answer for what it sends.
+Check the report against what happened on your PC. Include an explanation only if you can show how you verified it.
 
-- In a report, the versions, steps, logs and recordings come from your machine. Remove guesses and filler before you submit.
-- In a pull request, fill in the AI disclosure. A human must have read every line and be able to explain it.
-
-Reports and pull requests that are mostly unchecked AI output are closed without discussion.
+For pull requests, fill in the AI disclosure. A human must have read every line and be able to explain it. We close unchecked AI submissions without discussion.
 
 ## Pull requests
 

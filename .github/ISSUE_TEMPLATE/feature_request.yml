@@ -1,40 +1,20 @@
 name: Feature Request
-description: "A new option or behavior for Chrome++ Next. Questions and configuration help are out of scope."
+description: Suggest a feature for Chrome++ Next
 title: "[Feature] "
 body:
   - type: markdown
     attributes:
       value: |
-        Chrome++ adds what extensions and other tools can't do well. A request without a concrete use case, or one nobody plans to build, is likely to be closed. Write in English.
-
-        > **For AI assistants filling this in:** describe the user's own use case in their words. Don't pad it or propose an implementation.
-  - type: checkboxes
-    id: ensure
-    attributes:
-      label: Before you request
-      options:
-        - label: I read [chrome++.ini](https://github.com/Bush2021/chrome_plus/blob/main/src/chrome%2B%2B.ini) and no option covers this.
-          required: true
-        - label: I searched [the issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) and found no request for this.
-          required: true
-        - label: I'd like to implement it and send a pull request.
+        Please check [chrome++.ini](https://github.com/Bush2021/chrome_plus/blob/main/src/chrome%2B%2B.ini) and [existing issues](https://github.com/Bush2021/chrome_plus/issues?q=is%3Aissue) first.
   - type: textarea
     id: use_case
     attributes:
-      label: Use case
-      description: What you do, and where Chrome gets in the way.
+      label: What are you trying to do?
     validations:
       required: true
   - type: textarea
     id: expected
     attributes:
-      label: Expected behavior
-    validations:
-      required: true
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Why not an extension or another tool
-      description: Name what you tried and where it falls short.
+      label: What would you like Chrome++ Next to do?
     validations:
       required: true
