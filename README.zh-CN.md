@@ -63,9 +63,7 @@ Chrome++ Next 是一个 `version.dll` 注入项目，会与 `chrome.exe` 一同�
 - 完整公开配置请参见 [`src/chrome++.ini`](src/chrome++.ini)。
 
 ## 许可证
-- 1.5.4 及以前版本使用 MIT 许可证，版权所有者为 [Shuax](https://github.com/shuax/)。
-- 1.5.5 到 1.5.9 版本使用 MIT 许可证，由本仓库贡献者基于 Shuax 版本进行修改。
-- 1.6.0 及以后版本使用 [GPL-3.0](LICENSE)。
+[GPL-3.0-only](LICENSE)，第三方代码的许可见 [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt)。
 
 ## 致谢
 - 所有 [贡献者](https://github.com/Bush2021/chrome_plus/graphs/contributors)

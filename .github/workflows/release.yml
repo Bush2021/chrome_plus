@@ -121,23 +121,6 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           run-id: ${{ steps.workflow.outputs.run_id }}
 
-      # version.dll holds code from Detours, whose license asks for its notice to
-      # come with it.
-      - name: Collect Licenses
-        run: |
-          set -euo pipefail
-          git submodule update --init --depth 1 detours
-          mkdir licenses
-          cp LICENSE licenses/LICENSE.txt
-          add() {
-            printf '\n======== %s ========\n%s\n\n' "$1" "$2"
-            cat "$3"
-          }
-          {
-            echo 'version.dll contains code from this project.'
-            add Detours https://github.com/microsoft/Detours detours/LICENSE
-          } > licenses/THIRD_PARTY_LICENSES.txt
-
       - name: Package All Artifacts
         run: |
           mkdir -p artifacts/x86/{App,Data,Cache}
@@ -146,7 +129,8 @@ jobs:
           cp -r build_artifacts/version-x86-${{ env.VERSION }}/* artifacts/x86/App/
           cp -r build_artifacts/version-x64-${{ env.VERSION }}/* artifacts/x64/App/
           cp -r build_artifacts/version-arm64-${{ env.VERSION }}/* artifacts/arm64/App/
-          cp licenses/* artifacts/
+          cp LICENSE artifacts/LICENSE.txt
+          cp THIRD_PARTY_NOTICES.txt artifacts/
           cd artifacts
           7z a -mx=9 -m0=lzma2 -mmt=on ../Chrome++_v${{ env.VERSION }}_x86_x64_arm64.7z *
           cd ..
@@ -162,7 +146,8 @@ jobs:
           cp ./build_artifacts/version-x64-${{ env.VERSION }}/version.dll ./setdll_package_contents/x64/lz32.dll
           cp ./build_artifacts/version-arm64-${{ env.VERSION }}/version.dll ./setdll_package_contents/arm64/lz32.dll
           cp ./src/chrome++.ini ./setdll_package_contents/chrome++.ini
-          cp ./licenses/* ./setdll_package_contents/
+          cp ./LICENSE ./setdll_package_contents/LICENSE.txt
+          cp ./THIRD_PARTY_NOTICES.txt ./setdll_package_contents/
           cd setdll_package_contents
           echo "Contents of 'setdll_package_contents' directory before zipping:"
           ls -Al

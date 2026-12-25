@@ -63,9 +63,7 @@ Use [Pitstop](https://github.com/Bush2021/pitstop) to set up Chrome and Chrome++
 - See [`src/chrome++.ini`](src/chrome++.ini) for the full public configuration surface.
 
 ## License
-- Versions 1.5.4 and earlier are licensed under MIT, with all rights reserved by [Shuax](https://github.com/shuax/).
-- Versions 1.5.5 through 1.5.9 are licensed under MIT, with modifications by contributors in this repository based on Shuax's version.
-- Versions 1.6.0 and later are licensed under [GPL-3.0](LICENSE).
+[GPL-3.0-only](LICENSE). For third-party code, see [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).
 
 ## Thanks
 - All [contributors](https://github.com/Bush2021/chrome_plus/graphs/contributors)
