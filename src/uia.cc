@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <initializer_list>
+#include <list>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -72,14 +73,8 @@ struct TabContainer {
   TabContainerKind kind = TabContainerKind::kClassic;
 };
 
-// Tab UI resolved for one top-level window, kept until validation fails or
-// the window/fullscreen state changes. UIA elements are live references, so
-// property reads on cached elements (bounding rectangles in particular) track
-// resizes without re-resolving; staleness is detected by rectangle checks in
-// `GetValidatedTabUi`, not by failing reads.
+// Tab UI resolved for one top-level window, kept until validation fails.
 struct TabUiCache {
-  HWND window = nullptr;
-  bool fullscreen = false;
   // Windows without tab UI (popups, app windows) would re-run the resolve on
   // every click; remember the failure and retry at most once a second.
   ULONGLONG retry_after_ticks = 0;
@@ -89,8 +84,23 @@ struct TabUiCache {
   TabContainer container;
 };
 
-// TODO: Evaluate `IUIAutomationCacheRequest` and `BuildCache` for tab
-// enumeration if tab scans become a measurable hot path.
+// What was found in one top-level window. To find any of it again takes
+// milliseconds, in which Chrome does nothing else. UIA elements are live
+// references, so property reads on cached elements (bounding rectangles in
+// particular) track resizes without a new search; an element that Chrome no
+// longer shows is told by its rectangle (`HasArea`), not by failing reads.
+struct WindowUi {
+  HWND window = nullptr;
+  // Chrome moves its views around between the two, so what was found in one
+  // doesn't count in the other.
+  bool fullscreen = false;
+  TabUiCache tab_ui;
+  ComPtr<IUIAutomationElement> top_container;
+  // `OmniboxViewViews`, or the web view that has the address bar in it.
+  ComPtr<IUIAutomationElement> address_bar;
+  bool is_address_bar_web = false;
+};
+
 struct UiaSession {
   ComInitializer com_initializer;
   bool init_attempted = false;
@@ -102,7 +112,8 @@ struct UiaSession {
   // `FindFirst`/`FindAll` then search the raw view.
   ComPtr<IUIAutomationCacheRequest> raw_view_request;
   CachedClassConditions class_conditions;
-  TabUiCache tab_ui_cache;
+  // The last used one first. A list, so that references stay valid.
+  std::list<WindowUi> windows;
   ClosingTabs closing_tabs;
 };
 
@@ -258,6 +269,38 @@ ComPtr<IUIAutomationElement> GetElementFromWindow(const UiaSession& session,
     return nullptr;
   }
   return element;
+}
+
+WindowUi& GetWindowUi(UiaSession* session, HWND hwnd) {
+  std::list<WindowUi>& windows = session->windows;
+  const bool fullscreen = IsWindowFullScreen(hwnd);
+  const auto known = std::ranges::find(windows, hwnd, &WindowUi::window);
+  if (known == windows.end()) {
+    std::erase_if(
+        windows, [](const WindowUi& other) { return !IsWindow(other.window); });
+    return windows.emplace_front(
+        WindowUi{.window = hwnd, .fullscreen = fullscreen});
+  }
+  if (known->fullscreen != fullscreen) {
+    *known = WindowUi{.window = hwnd, .fullscreen = fullscreen};
+  }
+  if (known != windows.begin()) {
+    // Without a region, nothing tells whether Chrome has replaced the container
+    // meanwhile (see `GetValidatedTabUi`).
+    if (!known->tab_ui.region) {
+      known->tab_ui = TabUiCache();
+    }
+    windows.splice(windows.begin(), windows, known);
+  }
+  return *known;
+}
+
+// Whether `element` is still on screen. Chromium answers rectangle reads on
+// hidden and destroyed views with S_OK and an empty rectangle.
+bool HasArea(const ComPtr<IUIAutomationElement>& element) {
+  RECT rect;
+  return element && SUCCEEDED(element->get_CurrentBoundingRectangle(&rect)) &&
+         !IsRectEmpty(&rect);
 }
 
 std::optional<std::wstring> GetStringProperty(
@@ -601,11 +644,10 @@ void LogSubtree(IUIAutomationTreeWalker* walker,
   }
 }
 
-// A window resolves its tab UI again whenever another window was used in
-// between, and popups of one kind resolve alike, so the debug log gets each
-// outcome once. `signature` leaves out what differs between such repeats:
-// the window and the rectangles. Only the UI thread, where the input hooks
-// run, resolves.
+// A window resolves its tab UI again when it enters or leaves fullscreen, and
+// windows of one kind resolve alike, so the debug log gets each outcome once.
+// `signature` leaves out what differs between such repeats: the window and the
+// rectangles. Only the UI thread, where the input hooks run, resolves.
 std::vector<std::wstring> logged_outcomes;
 
 bool IsNewForLog(const std::wstring& signature) {
@@ -762,20 +804,16 @@ void LogMissingTabUi(const UiaSession& session,
 }
 
 TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
-  TabUiCache& cache = session->tab_ui_cache;
-  const bool fullscreen = IsWindowFullScreen(hwnd);
-  if (cache.window == hwnd && cache.fullscreen == fullscreen) {
-    if (cache.container.element) {
-      return &cache;
-    }
-    if (GetTickCount64() < cache.retry_after_ticks) {
-      return nullptr;
-    }
+  WindowUi& window_ui = GetWindowUi(session, hwnd);
+  const bool fullscreen = window_ui.fullscreen;
+  TabUiCache& cache = window_ui.tab_ui;
+  if (cache.container.element) {
+    return &cache;
+  }
+  if (GetTickCount64() < cache.retry_after_ticks) {
+    return nullptr;
   }
 
-  cache = TabUiCache();
-  cache.window = hwnd;
-  cache.fullscreen = fullscreen;
   cache.retry_after_ticks = GetTickCount64() + 1000;
 
   const auto window_element = GetElementFromWindow(*session, hwnd);
@@ -843,9 +881,10 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
 }
 
 // Returns the cached tab UI for `hwnd`, retrying once with a fresh resolve
-// when validation fails. `gate_rect` receives the live rectangle of the tab
-// strip region (or of the container in the fullscreen fallback) for point
-// gating.
+// when validation fails. With `pt`, returns it only when the tab strip region
+// (or the container in the fullscreen fallback) covers that point. Clicks and
+// wheel turns over the page are the overwhelming majority, so a miss costs a
+// single read.
 //
 // A failing read is not a usable staleness signal here: toggling between
 // horizontal and vertical tabs keeps both region views alive as `BrowserView`
@@ -856,7 +895,9 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
 // with S_OK and an empty rectangle rather than an error. Outside fullscreen a
 // live tab strip always has a non-empty rectangle, so an empty region or
 // container rectangle marks a cache entry orphaned by a layout toggle.
-TabUiCache* GetValidatedTabUi(UiaSession* session, HWND hwnd, RECT* gate_rect) {
+TabUiCache* GetValidatedTabUi(UiaSession* session,
+                              HWND hwnd,
+                              const POINT* pt = nullptr) {
   for (int attempt = 0; attempt < 2; ++attempt) {
     TabUiCache* ui = ResolveTabUi(session, hwnd);
     if (!ui) {
@@ -865,18 +906,21 @@ TabUiCache* GetValidatedTabUi(UiaSession* session, HWND hwnd, RECT* gate_rect) {
 
     const ComPtr<IUIAutomationElement>& gate =
         ui->region ? ui->region : ui->container.element;
-    if (SUCCEEDED(gate->get_CurrentBoundingRectangle(gate_rect))) {
+    RECT gate_rect;
+    if (SUCCEEDED(gate->get_CurrentBoundingRectangle(&gate_rect))) {
+      const bool covers_point = !pt || PtInRect(&gate_rect, *pt);
       if (!ui->region) {
         // Fullscreen raw-view fallback: the auto-hidden strip may
         // legitimately report an empty rectangle, so a successful read stays
         // the only gate.
-        return ui;
+        return covers_point ? ui : nullptr;
       }
-      RECT container_rect;
-      if (!IsRectEmpty(gate_rect) &&
-          SUCCEEDED(ui->container.element->get_CurrentBoundingRectangle(
-              &container_rect)) &&
-          !IsRectEmpty(&container_rect)) {
+      // Only the region of the layout in use has a rectangle, so a point
+      // outside it is outside the tab strip whatever became of the container.
+      if (!IsRectEmpty(&gate_rect) && !covers_point) {
+        return nullptr;
+      }
+      if (!IsRectEmpty(&gate_rect) && HasArea(ui->container.element)) {
         return ui;
       }
     }
@@ -885,7 +929,7 @@ TabUiCache* GetValidatedTabUi(UiaSession* session, HWND hwnd, RECT* gate_rect) {
     // A layout toggled back resolves to an outcome already logged; log it
     // again so the line after this one shows what the strip became.
     logged_outcomes.clear();
-    session->tab_ui_cache = TabUiCache();
+    *ui = TabUiCache();
   }
   return nullptr;
 }
@@ -1185,13 +1229,35 @@ bool WindowHostsWebContent(HWND window) {
   return found;
 }
 
+// `TopContainerView` holds what is above the page. Null in windows that have
+// none, such as menus and undocked DevTools, and while the find bar hides it
+// (see `ResolveTabUi`).
+ComPtr<IUIAutomationElement> FindTopContainer(
+    const UiaSession& session,
+    const ComPtr<IUIAutomationElement>& window_element) {
+  return FindShallowDescendantByClasses(session.control_view_walker.Get(),
+                                        window_element, {L"TopContainerView"},
+                                        /*max_visited=*/256);
+}
+
 // Resolve a bookmark under `pt` without `ElementFromPoint`, mirroring the tab
 // hit-testing approach (see the comment block above `FindTabAt`).
 // Every scan stays out of web content: the anchored subtrees have no content
 // branch, and the discovery walk is the chrome-only BFS.
-ComPtr<IUIAutomationElement>
-FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
-  const auto window_element = GetElementFromWindow(session, window);
+ComPtr<IUIAutomationElement> FindBookmarkCoveringPoint(UiaSession* session,
+                                                       HWND window,
+                                                       POINT pt) {
+  // A page click is below `TopContainerView`. Views pass no click on to a child
+  // outside their own bounds, so no bookmark there needs a search.
+  WindowUi& ui = GetWindowUi(session, window);
+  const auto is_outside_top_container = [&] {
+    return HasArea(ui.top_container) && !ContainsPoint(ui.top_container, pt);
+  };
+  if (is_outside_top_container()) {
+    return nullptr;
+  }
+
+  const auto window_element = GetElementFromWindow(*session, window);
   if (!window_element) {
     return nullptr;
   }
@@ -1203,12 +1269,14 @@ FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
   // `TopContainerView`, e.g. undocked DevTools: pre-order `FindFirst` walks
   // the entire renderer tree before failing and switches web-contents
   // accessibility on, the #270 failure mode.
-  if (const auto top_container = FindShallowDescendantByClasses(
-          session.control_view_walker.Get(), window_element,
-          {L"TopContainerView"}, /*max_visited=*/256)) {
+  if (const auto top_container = FindTopContainer(*session, window_element)) {
+    ui.top_container = top_container;
+    if (is_outside_top_container()) {
+      return nullptr;
+    }
     const auto bookmark = FindBookmarkInAnchor(
-        top_container, session.class_conditions.bookmark_button, pt);
-    return bookmark && !IsUnderSuggestions(session, window_element, pt)
+        top_container, session->class_conditions.bookmark_button, pt);
+    return bookmark && !IsUnderSuggestions(*session, window_element, pt)
                ? bookmark
                : nullptr;
   }
@@ -1222,7 +1290,7 @@ FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
   const HWND point_window = WindowFromPoint(pt);
   if (point_window && IsChromeWindow(point_window)) {
     ComPtr<IUIAutomationElement> pointed;
-    if (SUCCEEDED(session.automation->ElementFromPoint(
+    if (SUCCEEDED(session->automation->ElementFromPoint(
             pt, pointed.ReleaseAndGetAddressOf())) &&
         IsValidBookmark(pointed)) {
       return pointed;
@@ -1239,7 +1307,21 @@ FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
     return nullptr;
   }
   return FindBookmarkInAnchor(window_element,
-                              session.class_conditions.menu_item_view, pt);
+                              session->class_conditions.menu_item_view, pt);
+}
+
+void FindAddressBar(const UiaSession& session, WindowUi* ui) {
+  IUIAutomationTreeWalker* walker = session.control_view_walker.Get();
+  const auto top_container =
+      FindTopContainer(session, GetElementFromWindow(session, ui->window));
+  ui->address_bar = FindShallowDescendantByClasses(
+      walker, top_container, {L"OmniboxViewViews"}, /*max_visited=*/256);
+  // The web view can also be there for the buttons alone, so it comes second.
+  ui->is_address_bar_web = !ui->address_bar;
+  if (ui->is_address_bar_web) {
+    ui->address_bar = FindShallowDescendantByClasses(
+        walker, top_container, {L"WebUIToolbarWebView"}, /*max_visited=*/256);
+  }
 }
 
 // Whether the address bar in `toolbar` has the focus. That is the web view that
@@ -1329,15 +1411,8 @@ std::optional<TabHit> FindTabAt(POINT pt) {
     return std::nullopt;
   }
 
-  RECT region_rect;
-  TabUiCache* ui = GetValidatedTabUi(session, root, &region_rect);
+  TabUiCache* ui = GetValidatedTabUi(session, root, &pt);
   if (!ui) {
-    return std::nullopt;
-  }
-
-  // Points outside the tab strip region -- page clicks are the overwhelming
-  // majority -- return before any tree search.
-  if (!PtInRect(&region_rect, pt)) {
     return std::nullopt;
   }
 
@@ -1352,9 +1427,7 @@ std::optional<TabHit> FindTabAt(POINT pt) {
 
 TabClose WhatCloses(HWND hwnd, const TabId& pressed, const TabId& released) {
   UiaSession* session = GetUiaSession();
-  RECT region_rect;
-  TabUiCache* ui =
-      session ? GetValidatedTabUi(session, hwnd, &region_rect) : nullptr;
+  TabUiCache* ui = session ? GetValidatedTabUi(session, hwnd) : nullptr;
   if (!ui) {
     return {};
   }
@@ -1420,11 +1493,9 @@ std::optional<OpenTabs> FindOpenTabs(HWND hwnd) {
     return std::nullopt;
   }
 
-  // The rectangle is unused here; the validated resolve proves the cached
-  // container is still alive, so the search below can't find nothing in a dead
-  // element.
-  RECT region_rect;
-  TabUiCache* ui = GetValidatedTabUi(session, hwnd, &region_rect);
+  // The validated resolve proves the cached container is still alive, so the
+  // search below can't find nothing in a dead element.
+  TabUiCache* ui = GetValidatedTabUi(session, hwnd);
   if (!ui) {
     return std::nullopt;
   }
@@ -1464,16 +1535,11 @@ bool IsOnTabBar(POINT pt) {
     return false;
   }
 
-  RECT region_rect;
-  if (!GetValidatedTabUi(session, root, &region_rect)) {
-    return false;
-  }
-
-  return PtInRect(&region_rect, pt) != FALSE;
+  return GetValidatedTabUi(session, root, &pt) != nullptr;
 }
 
 bool IsOnBookmark(POINT pt) {
-  const UiaSession* session = GetUiaSession();
+  UiaSession* session = GetUiaSession();
   if (!session) {
     return false;
   }
@@ -1492,7 +1558,7 @@ bool IsOnBookmark(POINT pt) {
     return false;
   }
 
-  return FindBookmarkCoveringPoint(*session, root, pt) != nullptr;
+  return FindBookmarkCoveringPoint(session, root, pt) != nullptr;
 }
 
 // Asks the address bar whether it has the focus. The focused element itself can
@@ -1500,25 +1566,22 @@ bool IsOnBookmark(POINT pt) {
 // accessibility tree from then on (issue #270). Chrome's focused window can't
 // tell the two apart: it is the browser window either way.
 bool IsOmniboxFocused() {
-  const UiaSession* session = GetUiaSession();
+  UiaSession* session = GetUiaSession();
   const HWND focus = GetFocus();
   if (!session || !focus) {
     return false;
   }
-  IUIAutomationTreeWalker* walker = session->control_view_walker.Get();
-  const auto top_container = FindShallowDescendantByClasses(
-      walker, GetElementFromWindow(*session, GetAncestor(focus, GA_ROOT)),
-      {L"TopContainerView"}, /*max_visited=*/256);
-  if (const auto omnibox = FindShallowDescendantByClasses(
-          walker, top_container, {L"OmniboxViewViews"},
-          /*max_visited=*/256)) {
-    BOOL focused = FALSE;
-    return SUCCEEDED(omnibox->get_CurrentHasKeyboardFocus(&focused)) && focused;
+  WindowUi& ui = GetWindowUi(session, GetAncestor(focus, GA_ROOT));
+  if (!HasArea(ui.address_bar)) {
+    FindAddressBar(*session, &ui);
   }
-  return IsWebOmniboxFocused(
-      *session, FindShallowDescendantByClasses(walker, top_container,
-                                               {L"WebUIToolbarWebView"},
-                                               /*max_visited=*/256));
+  if (ui.is_address_bar_web) {
+    return IsWebOmniboxFocused(*session, ui.address_bar);
+  }
+  BOOL focused = FALSE;
+  return ui.address_bar &&
+         SUCCEEDED(ui.address_bar->get_CurrentHasKeyboardFocus(&focused)) &&
+         focused;
 }
 
 bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
@@ -1527,8 +1590,7 @@ bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
     return false;
   }
 
-  RECT region_rect;
-  TabUiCache* ui = GetValidatedTabUi(session, hwnd, &region_rect);
+  TabUiCache* ui = GetValidatedTabUi(session, hwnd);
   if (!ui) {
     return false;
   }
