@@ -14,7 +14,6 @@
 #include "debuglog.h"
 #include "diagnostics.h"
 #include "green.h"
-#include "hijack.h"
 #include "hooks.h"
 #include "hotkey.h"
 #include "inputhook.h"
@@ -219,9 +218,6 @@ __declspec(dllexport) void portable() {}
 BOOL WINAPI DllMain(HINSTANCE hModule, DWORD dwReason, LPVOID pv) {
   if (dwReason == DLL_PROCESS_ATTACH) {
     DisableThreadLibraryCalls(hModule);
-
-    // Maintain the original function of system DLLs.
-    LoadSysDll(hModule);
 
     InstallLoader();
   }

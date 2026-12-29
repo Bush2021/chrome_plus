@@ -139,8 +139,9 @@ add_library(chrome_plus SHARED
   src/debuglog.cc
   src/delayload.cc
   src/diagnostics.cc
+  src/exports.cc
+  src/exports.def
   src/green.cc
-  src/hijack.cc
   src/hooks.cc
   src/hotkey.cc
   src/hovertab.cc

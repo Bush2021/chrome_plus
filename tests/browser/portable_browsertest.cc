@@ -137,6 +137,45 @@ bool AddImport(const std::filesystem::path& exe, std::string dll) {
   return done;
 }
 
+// Chrome loads this DLL in place of Windows' own.
+TEST(ExportsTest, HasTheFunctionsOfWindowsVersionDll) {
+  wchar_t path[MAX_PATH];
+  ::GetModuleFileNameW(nullptr, path, MAX_PATH);
+  const HMODULE ours = ::LoadLibraryW(
+      std::filesystem::path(path).replace_filename(L"version.dll").c_str());
+  ASSERT_TRUE(ours);
+  ::GetSystemDirectoryW(path, MAX_PATH);
+  const HMODULE windows =
+      ::LoadLibraryW((std::filesystem::path(path) / L"version.dll").c_str());
+  ASSERT_TRUE(windows);
+  ASSERT_NE(ours, windows);
+
+  std::vector<std::string> names;
+  ::DetourEnumerateExports(
+      windows, &names, [](PVOID names, ULONG, LPCSTR name, PVOID) -> BOOL {
+        if (name) {
+          static_cast<std::vector<std::string>*>(names)->emplace_back(name);
+        }
+        return TRUE;
+      });
+  EXPECT_GE(names.size(), 17u);
+  for (const std::string& name : names) {
+    EXPECT_TRUE(::GetProcAddress(ours, name.c_str())) << name;
+  }
+
+  // This one has to find the DLL of Windows by itself.
+  const auto install = [](HMODULE dll) {
+    const auto function = reinterpret_cast<decltype(&::VerInstallFileW)>(
+        ::GetProcAddress(dll, "VerInstallFileW"));
+    wchar_t temp_name[MAX_PATH]{};
+    UINT size = MAX_PATH;
+    return function(0, L"missing.dll", L"missing.dll", L"C:\\", L"C:\\", L"",
+                    temp_name, &size);
+  };
+  EXPECT_EQ(install(ours), install(windows));
+  EXPECT_TRUE(install(ours) & VIF_CANNOTREADSRC);
+}
+
 TEST_F(PortableTest, ShippedIniKeepsDataBesideTheAppFolder) {
   chrome_->UseShippedIni();
   chrome_->Launch(L"about:blank");
