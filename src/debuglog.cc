@@ -20,7 +20,7 @@ bool IsDebugLogEnabled() {
 #if defined(_DEBUG)
   return true;
 #else
-  return config.debug_log;
+  return GetConfig().debug_log;
 #endif
 }
 

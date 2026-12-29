@@ -38,8 +38,9 @@ bool EndWithThisProcess(HANDLE process) {
 void Portable(LPWSTR param) {
   const std::wstring path = GetExePath();
 
-  std::wstring args = GetBrowserArgs(param, config.command_line,
-                                     config.data_dir, config.cache_dir);
+  std::wstring args =
+      GetBrowserArgs(param, GetConfig().command_line, GetConfig().data_dir,
+                     GetConfig().cache_dir);
   std::wstring command_line = QuoteArgument(path);
   if (!args.empty()) {
     command_line.push_back(L' ');

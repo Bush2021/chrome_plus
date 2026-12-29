@@ -205,7 +205,7 @@ void HideAndShow() {
 }
 
 DWORD WINAPI ListenForBossKey(void*) {
-  const std::wstring& keys = config.boss_key;
+  const std::wstring& keys = GetConfig().boss_key;
   const std::optional<KeyCombo> combo = ParseKeyCombo(keys);
   if (!combo) {
     DebugLog("Boss key '{}': can't read it, skipped", keys);
@@ -237,7 +237,7 @@ DWORD WINAPI ListenForBossKey(void*) {
 }  // anonymous namespace
 
 void GetHotkey() {
-  if (!config.boss_key.empty()) {
+  if (!GetConfig().boss_key.empty()) {
     StartThread(ListenForBossKey);
   }
 }

@@ -251,7 +251,7 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return true;
   }
 
-  DebugLog("Translate key {}: opened Translate", config.translate_key);
+  DebugLog("Translate key {}: opened Translate", GetConfig().translate_key);
   const HWND browser = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
   ExecuteCommand(IDC_SHOW_TRANSLATE, browser);
   translate_deadline_ticks = GetTickCount64() + kTranslateWaitMs;
@@ -271,7 +271,7 @@ int ParseCommand(std::wstring_view str) {
 }
 
 void InitKeyMapping() {
-  for (const IniEntry& entry : config.keymapping) {
+  for (const IniEntry& entry : GetConfig().keymapping) {
     const auto& [source, target] = entry;
     KeyMapping mapping{.entry = &entry};
 
@@ -311,13 +311,13 @@ void InitKeyMapping() {
 }
 
 void InitTranslateKey() {
-  if (config.translate_key.empty()) {
+  if (GetConfig().translate_key.empty()) {
     return;
   }
-  const std::optional<KeyCombo> keys = ParseKeyCombo(config.translate_key);
+  const std::optional<KeyCombo> keys = ParseKeyCombo(GetConfig().translate_key);
   if (!keys) {
     DebugLog("Translate key '{}': can't read it, skipped",
-             config.translate_key);
+             GetConfig().translate_key);
     return;
   }
   translate_key = *keys;
