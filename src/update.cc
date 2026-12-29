@@ -2,6 +2,7 @@
 
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <optional>
 #include <ranges>
@@ -36,16 +37,12 @@ bool Exists(const std::wstring& path) {
 
 // The version is also a directory name, so accept only four numeric parts.
 bool IsChromeVersion(std::wstring_view version) {
-  int parts = 0;
-  for (auto part : std::views::split(version, L'.')) {
-    const std::wstring_view number(part.begin(), part.end());
-    if (number.empty() ||
-        number.find_first_not_of(L"0123456789") != std::wstring_view::npos) {
-      return false;
-    }
-    ++parts;
-  }
-  return parts == 4;
+  const std::vector<std::wstring> parts = StringSplit(version, L'.');
+  return parts.size() == 4 &&
+         std::ranges::all_of(parts, [](const std::wstring& part) {
+           return !part.empty() &&
+                  part.find_first_not_of(L"0123456789") == std::wstring::npos;
+         });
 }
 
 }  // namespace

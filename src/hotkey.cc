@@ -9,13 +9,10 @@
 #include <wrl/client.h>
 
 #include <algorithm>
-#include <cwchar>
 #include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <thread>
-#include <unordered_map>
 #include <vector>
 
 #include "chromewindow.h"
@@ -29,12 +26,12 @@
 namespace {
 
 using Microsoft::WRL::ComPtr;
-using HotkeyAction = void (*)();
 
 // Static variables for internal use
 bool is_hide = false;
 std::vector<HWND> hwnd_list;
-std::unordered_map<std::wstring, bool> original_mute_states;
+// The audio sessions that were muted before the boss key hid the windows.
+std::vector<std::wstring> muted_sessions;
 
 BOOL CALLBACK SearchChromeWindow(HWND hwnd, LPARAM lparam) {
   if (IsWindowVisible(hwnd) && IsChromeWindow(hwnd)) {
@@ -68,7 +65,7 @@ std::vector<DWORD> GetBrowserPids() {
     do {
       if ((pe32.th32ProcessID == browser_pid ||
            pe32.th32ParentProcessID == browser_pid) &&
-          _wcsicmp(pe32.szExeFile, exe_name.c_str()) == 0) {
+          EqualsIgnoreCase(pe32.szExeFile, exe_name)) {
         pids.emplace_back(pe32.th32ProcessID);
       }
     } while (Process32NextW(snapshot, &pe32));
@@ -119,28 +116,16 @@ void ProcessAudioSession(IAudioSessionControl* session,
 
   if (save_mute_state && session_key) {
     BOOL is_muted = FALSE;
-    if (SUCCEEDED(volume->GetMute(&is_muted))) {
-      original_mute_states[*session_key] = (is_muted == TRUE);
+    if (SUCCEEDED(volume->GetMute(&is_muted)) && is_muted) {
+      muted_sessions.push_back(*session_key);
     }
   }
 
   if (set_mute) {
     volume->SetMute(TRUE, nullptr);
-  } else {
-    // Unmute logic:
-    // - If we have recorded state for this session, respect it
-    // - If session is new (not in our records), unmute it
-    //   (it was likely created after hide, so it should be unmuted)
-    bool should_unmute = true;
-    if (session_key) {
-      auto state_it = original_mute_states.find(*session_key);
-      if (state_it != original_mute_states.end()) {
-        should_unmute = !state_it->second;  // unmute only if was not muted
-      }
-    }
-    if (should_unmute) {
-      volume->SetMute(FALSE, nullptr);
-    }
+  } else if (!session_key ||
+             !std::ranges::contains(muted_sessions, *session_key)) {
+    volume->SetMute(FALSE, nullptr);
   }
 }
 
@@ -192,7 +177,7 @@ void MuteProcess(const std::vector<DWORD>& pids,
 void HideAndShow() {
   auto chrome_pids = GetBrowserPids();
   if (!is_hide) {
-    original_mute_states.clear();
+    muted_sessions.clear();
     EnumWindows(SearchChromeWindow, 0);
     MuteProcess(chrome_pids, true, true);
     DebugLog(L"Boss key: hid {} windows", hwnd_list.size());
@@ -214,45 +199,45 @@ void HideAndShow() {
     }
     hwnd_list.clear();
     MuteProcess(chrome_pids, false);
-    original_mute_states.clear();
+    muted_sessions.clear();
   }
   is_hide = !is_hide;
 }
 
-void Hotkey(const std::wstring& keys, HotkeyAction action) {
+DWORD WINAPI ListenForBossKey(void*) {
+  const std::wstring& keys = config.boss_key;
   const std::optional<KeyCombo> combo = ParseKeyCombo(keys);
   if (!combo) {
     DebugLog(L"Boss key '{}': can't read it, skipped", keys);
-    return;
+    return 0;
   }
 
-  std::thread([combo = *combo, action, keys] {
-    // A process that hands its command line to the running browser would
-    // fail here against that browser's registration.
-    WaitForOwnedUserDataDirId();
-    // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
-    // program holds the combination.
-    if (!RegisterHotKey(nullptr, 0, combo.modifiers | MOD_NOREPEAT, combo.vk)) {
-      DebugLog(L"Boss key '{}': can't register it, error {}", keys,
-               GetLastError());
-      return;
-    }
+  // A process that hands its command line to the running browser would
+  // fail here against that browser's registration.
+  WaitForOwnedUserDataDirId();
+  // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
+  // program holds the combination.
+  if (!RegisterHotKey(nullptr, 0, combo->modifiers | MOD_NOREPEAT, combo->vk)) {
+    DebugLog(L"Boss key '{}': can't register it, error {}", keys,
+             GetLastError());
+    return 0;
+  }
 
-    MSG msg;
-    while (GetMessage(&msg, nullptr, 0, 0)) {
-      if (msg.message == WM_HOTKEY) {
-        action();
-      }
-      TranslateMessage(&msg);
-      DispatchMessage(&msg);
+  MSG msg;
+  while (GetMessage(&msg, nullptr, 0, 0)) {
+    if (msg.message == WM_HOTKEY) {
+      HideAndShow();
     }
-  }).detach();
+    TranslateMessage(&msg);
+    DispatchMessage(&msg);
+  }
+  return 0;
 }
 
 }  // anonymous namespace
 
 void GetHotkey() {
   if (!config.boss_key.empty()) {
-    Hotkey(config.boss_key, HideAndShow);
+    StartThread(ListenForBossKey);
   }
 }

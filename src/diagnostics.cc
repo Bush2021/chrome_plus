@@ -77,10 +77,7 @@ void LogIni() {
 }
 
 bool StartsWithIgnoreCase(std::wstring_view text, std::wstring_view prefix) {
-  return text.size() >= prefix.size() &&
-         ::CompareStringOrdinal(text.data(), static_cast<int>(prefix.size()),
-                                prefix.data(), static_cast<int>(prefix.size()),
-                                TRUE) == CSTR_EQUAL;
+  return EqualsIgnoreCase(text.substr(0, prefix.size()), prefix);
 }
 
 // Modules from outside Windows and Chrome's directory are what usually breaks

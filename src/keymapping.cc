@@ -306,7 +306,7 @@ void InitKeyMapping() {
   }
 
   if (!key_mappings.empty()) {
-    RegisterKeyboardHandler(KeyMappingHandler, HandlerPriority::kHigh);
+    RegisterKeyboardHandler(KeyMappingHandler);
   }
 }
 
@@ -321,7 +321,7 @@ void InitTranslateKey() {
     return;
   }
   translate_key = *keys;
-  RegisterKeyboardHandler(TranslateKeyHandler, HandlerPriority::kHigh);
+  RegisterKeyboardHandler(TranslateKeyHandler);
 }
 
 }  // namespace

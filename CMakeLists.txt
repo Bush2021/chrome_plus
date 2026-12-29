@@ -135,6 +135,7 @@ add_library(chrome_plus SHARED
   src/chromewindow.cc
   src/command_line.cc
   src/config.cc
+  src/crt.cc
   src/debuglog.cc
   src/diagnostics.cc
   src/green.cc
@@ -208,6 +209,8 @@ target_link_options(chrome_plus PRIVATE
 # Drops the STL's SSE and AVX2 searches, about 20 KB that only long inputs gain
 # from.
 target_compile_definitions(chrome_plus PRIVATE _USE_STD_VECTOR_ALGORITHMS=0)
+# The STL then calls the functions in src/crt.cc instead of throwing.
+target_compile_definitions(chrome_plus PRIVATE _HAS_EXCEPTIONS=0)
 
 set_target_properties(chrome_plus PROPERTIES OUTPUT_NAME version)
 
@@ -234,6 +237,7 @@ add_executable(chrome_plus_tests EXCLUDE_FROM_ALL
   tests/keycombo_test.cc
   tests/localepak_test.cc
   tests/tabstrip_test.cc
+  tests/utils_test.cc
 )
 target_include_directories(chrome_plus_tests PRIVATE src)
 target_link_libraries(chrome_plus_tests PRIVATE

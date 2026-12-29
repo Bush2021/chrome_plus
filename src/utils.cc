@@ -33,6 +33,17 @@ const std::wstring& GetAppDir() {
   return app_dir;
 }
 
+bool EqualsIgnoreCase(std::wstring_view a, std::wstring_view b) {
+  return ::CompareStringOrdinal(a.data(), static_cast<int>(a.size()), b.data(),
+                                static_cast<int>(b.size()), TRUE) == CSTR_EQUAL;
+}
+
+bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part) {
+  return ::FindStringOrdinal(FIND_FROMSTART, text.data(),
+                             static_cast<int>(text.size()), part.data(),
+                             static_cast<int>(part.size()), TRUE) >= 0;
+}
+
 std::wstring_view TrimSpaces(std::wstring_view text) {
   const auto begin = text.find_first_not_of(L" \t");
   return begin == std::wstring_view::npos
@@ -44,19 +55,18 @@ std::vector<std::wstring> StringSplit(std::wstring_view str,
                                       const wchar_t delim,
                                       std::wstring_view enclosure) {
   std::vector<std::wstring> result;
-  auto parts = std::views::split(str, delim);
-  for (const auto& part : parts) {
-    std::wstring_view part_sv(part);
+  for (const auto& piece : std::views::split(str, delim)) {
+    std::wstring_view part(piece);
     if (!enclosure.empty()) {
-      part_sv = TrimSpaces(part_sv);
-      if (!part_sv.empty() && part_sv.front() == enclosure.front()) {
-        part_sv.remove_prefix(1);
+      part = TrimSpaces(part);
+      if (!part.empty() && part.front() == enclosure.front()) {
+        part.remove_prefix(1);
       }
-      if (!part_sv.empty() && part_sv.back() == enclosure.back()) {
-        part_sv.remove_suffix(1);
+      if (!part.empty() && part.back() == enclosure.back()) {
+        part.remove_suffix(1);
       }
     }
-    result.emplace_back(part_sv);
+    result.emplace_back(part);
   }
   return result;
 }
@@ -137,4 +147,11 @@ std::wstring GetModuleVersion(HMODULE module) {
            std::to_wstring(LOWORD(info.dwFileVersionLS));
   }
   return L"";
+}
+
+void StartThread(DWORD(WINAPI* function)(void*)) {
+  if (const HANDLE thread =
+          ::CreateThread(nullptr, 0, function, nullptr, 0, nullptr)) {
+    ::CloseHandle(thread);
+  }
 }

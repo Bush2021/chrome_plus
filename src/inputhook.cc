@@ -11,26 +11,8 @@
 
 namespace {
 
-template <typename Handler>
-struct HandlerEntry {
-  Handler handler;
-  int priority;
-};
-
-std::vector<HandlerEntry<KeyboardHandler>> keyboard_handlers;
-std::vector<HandlerEntry<MouseHandler>> mouse_handlers;
-
-// Inserts after every handler of equal priority, so those keep their
-// registration order.
-template <typename Handler>
-void InsertByPriority(std::vector<HandlerEntry<Handler>>& handlers,
-                      Handler handler,
-                      HandlerPriority priority) {
-  const int value = static_cast<int>(priority);
-  handlers.insert(std::ranges::upper_bound(handlers, value, {},
-                                           &HandlerEntry<Handler>::priority),
-                  HandlerEntry<Handler>{std::move(handler), value});
-}
+std::vector<InputHandler> keyboard_handlers;
+std::vector<InputHandler> mouse_handlers;
 
 // Whether a press repeats the one before it because the key is held.
 // `KF_REPEAT` can miss that: a mapping to the same key with other modifiers
@@ -78,8 +60,8 @@ LRESULT CALLBACK KeyboardProc(int nCode, WPARAM wParam, LPARAM lParam) {
   if (nCode == HC_ACTION) {
     const LPARAM key =
         IsRepeat(wParam, lParam) ? lParam | (KF_REPEAT << 16) : lParam;
-    for (const auto& entry : keyboard_handlers) {
-      if (entry.handler(wParam, key)) {
+    for (const InputHandler handler : keyboard_handlers) {
+      if (handler(wParam, key)) {
         return 1;
       }
     }
@@ -96,8 +78,8 @@ LRESULT CALLBACK MouseProc(int nCode, WPARAM wParam, LPARAM lParam) {
     return CallNextHookEx(mouse_hook, nCode, wParam, lParam);
   }
 
-  for (const auto& entry : mouse_handlers) {
-    if (entry.handler(wParam, lParam)) {
+  for (const InputHandler handler : mouse_handlers) {
+    if (handler(wParam, lParam)) {
       return 1;
     }
   }
@@ -119,13 +101,12 @@ LRESULT CALLBACK GetMessageProc(int nCode, WPARAM wParam, LPARAM lParam) {
 
 }  // namespace
 
-void RegisterKeyboardHandler(KeyboardHandler handler,
-                             HandlerPriority priority) {
-  InsertByPriority(keyboard_handlers, std::move(handler), priority);
+void RegisterKeyboardHandler(InputHandler handler) {
+  keyboard_handlers.push_back(handler);
 }
 
-void RegisterMouseHandler(MouseHandler handler, HandlerPriority priority) {
-  InsertByPriority(mouse_handlers, std::move(handler), priority);
+void RegisterMouseHandler(InputHandler handler) {
+  mouse_handlers.push_back(handler);
 }
 
 bool IsKeyPressed(int vk) {

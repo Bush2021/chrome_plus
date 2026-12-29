@@ -3,25 +3,13 @@
 
 #include <windows.h>
 
-#include <functional>
+// Returns whether Chrome doesn't get the message.
+using InputHandler = bool (*)(WPARAM wParam, LPARAM lParam);
 
-using KeyboardHandler = std::function<bool(WPARAM wParam, LPARAM lParam)>;
-using MouseHandler = std::function<bool(WPARAM wParam, LPARAM lParam)>;
-
-enum class HandlerPriority {
-  kHighest = 0,
-  kHigh = 100,
-  kNormal = 200,
-  kLow = 300,
-  kLowest = 400,
-};
-
-void RegisterKeyboardHandler(
-    KeyboardHandler handler,
-    HandlerPriority priority = HandlerPriority::kNormal);
-
-void RegisterMouseHandler(MouseHandler handler,
-                          HandlerPriority priority = HandlerPriority::kNormal);
+// A message goes to the handlers in the order they were registered, up to the
+// first that keeps it from Chrome.
+void RegisterKeyboardHandler(InputHandler handler);
+void RegisterMouseHandler(InputHandler handler);
 
 bool IsKeyPressed(int vk);
 

@@ -2,10 +2,9 @@
 
 #include <windows.h>
 
-#include <shlwapi.h>
-
 #include "config.h"
 #include "hooks.h"
+#include "utils.h"
 
 namespace {
 
@@ -15,13 +14,10 @@ bool IsPolicyKey(LPCWSTR lpSubKey) {
   if (!lpSubKey) {
     return false;
   }
-  if (StrStrIW(lpSubKey, L"Policies\\Google\\Chrome") ||
-      StrStrIW(lpSubKey, L"Policies\\Microsoft\\Edge") ||
-      StrStrIW(lpSubKey, L"Policies\\Chromium") ||
-      StrStrIW(lpSubKey, L"Policies\\BraveSoftware\\Brave")) {
-    return true;
-  }
-  return false;
+  return ContainsIgnoreCase(lpSubKey, L"Policies\\Google\\Chrome") ||
+         ContainsIgnoreCase(lpSubKey, L"Policies\\Microsoft\\Edge") ||
+         ContainsIgnoreCase(lpSubKey, L"Policies\\Chromium") ||
+         ContainsIgnoreCase(lpSubKey, L"Policies\\BraveSoftware\\Brave");
 }
 
 LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
