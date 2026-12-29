@@ -1,0 +1,21 @@
+; chrome.exe loads this DLL in place of Windows' version.dll, so it has the same
+; functions. All but two are in kernelbase.dll, which every process has loaded.
+; Those two are in exports.cc.
+EXPORTS
+  GetFileVersionInfoA=kernelbase.GetFileVersionInfoA @1
+  GetFileVersionInfoByHandle=kernelbase.GetFileVersionInfoByHandle @2
+  GetFileVersionInfoExA=kernelbase.GetFileVersionInfoExA @3
+  GetFileVersionInfoExW=kernelbase.GetFileVersionInfoExW @4
+  GetFileVersionInfoSizeA=kernelbase.GetFileVersionInfoSizeA @5
+  GetFileVersionInfoSizeExA=kernelbase.GetFileVersionInfoSizeExA @6
+  GetFileVersionInfoSizeExW=kernelbase.GetFileVersionInfoSizeExW @7
+  GetFileVersionInfoSizeW=kernelbase.GetFileVersionInfoSizeW @8
+  GetFileVersionInfoW=kernelbase.GetFileVersionInfoW @9
+  VerFindFileA=kernelbase.VerFindFileA @10
+  VerFindFileW=kernelbase.VerFindFileW @11
+  VerInstallFileA @12
+  VerInstallFileW @13
+  VerLanguageNameA=kernelbase.VerLanguageNameA @14
+  VerLanguageNameW=kernelbase.VerLanguageNameW @15
+  VerQueryValueA=kernelbase.VerQueryValueA @16
+  VerQueryValueW=kernelbase.VerQueryValueW @17
