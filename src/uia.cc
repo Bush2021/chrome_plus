@@ -46,6 +46,7 @@ struct CachedClassConditions {
   ComPtr<IUIAutomationCondition> bookmark_button;
   ComPtr<IUIAutomationCondition> menu_item_view;
   ComPtr<IUIAutomationCondition> scroll_view;
+  ComPtr<IUIAutomationCondition> new_tab_button;
   ComPtr<IUIAutomationCondition> tab_strip_control_button;
 };
 
@@ -171,6 +172,8 @@ bool InitializeClassConditions(UiaSession* session) {
                               &conditions.menu_item_view) &&
          CreateClassCondition(session->automation, L"ScrollView",
                               &conditions.scroll_view) &&
+         CreateClassCondition(session->automation, L"NewTabButton",
+                              &conditions.new_tab_button) &&
          CreateClassCondition(session->automation, L"TabStripControlButton",
                               &conditions.tab_strip_control_button);
 }
@@ -1040,11 +1043,12 @@ ComPtr<IUIAutomationElement> FindRawTabStripRegionAncestor(
   return nullptr;
 }
 
-// The New Tab `TabStripControlButton` sits beside the tab container inside
-// the tab strip region, and anchoring there keeps the search out of the
-// content branch (a window-root search would cross it, issue #270). The
-// fullscreen fallback caches no region, so climb to it in the raw view and
-// search it there.
+// The New Tab button sits beside the tab container inside the tab strip region,
+// and anchoring there keeps the search out of the content branch (a window-root
+// search would cross it, issue #270). The fullscreen fallback caches no region,
+// so climb to it in the raw view and search it there. The unified strip has a
+// `NewTabButton`, and maybe other `TabStripControlButton`s, so look for that
+// one first.
 std::optional<std::wstring> GetNewTabButtonName(const UiaSession& session,
                                                 const TabUiCache& ui) {
   static std::optional<std::wstring> cached_name;
@@ -1052,17 +1056,26 @@ std::optional<std::wstring> GetNewTabButtonName(const UiaSession& session,
     return cached_name;
   }
 
+  const auto region =
+      ui.region ? ui.region
+                : FindRawTabStripRegionAncestor(session, ui.container.element);
+  if (!region) {
+    return std::nullopt;
+  }
   ComPtr<IUIAutomationElement> button;
-  if (ui.region) {
-    button = FindFirstDescendantByClass(
-        ui.region, session.class_conditions.tab_strip_control_button);
-  } else if (const auto region =
-                 FindRawTabStripRegionAncestor(session, ui.container.element)) {
-    if (FAILED(region->FindFirstBuildCache(
-            TreeScope_Subtree,
-            session.class_conditions.tab_strip_control_button.Get(),
-            session.raw_view_request.Get(), button.ReleaseAndGetAddressOf()))) {
+  for (const auto& condition :
+       {session.class_conditions.new_tab_button,
+        session.class_conditions.tab_strip_control_button}) {
+    if (ui.region) {
+      button = FindFirstDescendantByClass(region, condition);
+    } else if (FAILED(region->FindFirstBuildCache(
+                   TreeScope_Subtree, condition.Get(),
+                   session.raw_view_request.Get(),
+                   button.ReleaseAndGetAddressOf()))) {
       button = nullptr;
+    }
+    if (button) {
+      break;
     }
   }
   if (!button) {
@@ -1484,7 +1497,7 @@ bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
   }
 
   const auto std_name = GetNewTabButtonName(*session, *ui);
-  if (std_name && selected_name->contains(*std_name)) {
+  if (std_name && IsNewTabPageTitle(*selected_name, *std_name)) {
     return true;
   }
 

@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <string_view>
 #include <vector>
 
 void ClosingTabs::Add(const TabId& tab, ULONGLONG now) {
@@ -75,4 +76,56 @@ TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
     close.tab = next->id;
   }
   return close;
+}
+
+// The old strip's button is named like the page, `IDS_ACCNAME_NEWTAB`. The new
+// strip's has the text of a menu item without its `&`, `IDS_NEW_TAB`
+// (chrome/browser/ui/browser_actions.cc). In the languages below that differs
+// from the page's title, `IDS_NEW_TAB_TITLE`
+// (chrome/app/resources/generated_resources_*.xtb,
+// components/strings/components_strings_*.xtb).
+bool IsNewTabPageTitle(std::wstring_view title, std::wstring_view button_name) {
+  struct Names {
+    std::wstring_view button;
+    std::wstring_view page;
+  };
+  constexpr Names kDifferent[] = {
+      // en
+      {L"New tab", L"New Tab"},
+      // az
+      {L"Yeni panel", L"Yeni Panel"},
+      // cy
+      {L"Tab newydd", L"Tab Newydd"},
+      // fa
+      {L"\u0628\u0631\u06af\u0647 \u062c\u062f\u06cc\u062f",
+       L"\u0632\u0628\u0627\u0646\u0647 \u062c\u062f\u06cc\u062f"},
+      // fil
+      {L"Bagong tab", L"Bagong Tab"},
+      // id
+      {L"Tab baru", L"Tab Baru"},
+      // ms
+      {L"Tab baharu", L"Tab Baharu"},
+      // or
+      {L"\u0b28\u0b42\u0b06\u0b01 \u0b1f\u0b3e\u0b2c",
+       L"\u0b28\u0b42\u0b06 \u0b1f\u0b3e\u0b2c"},
+      // sw
+      {L"Kichupo kipya", L"Kichupo Kipya"},
+      // ta
+      {L"\u0baa\u0bc1\u0ba4\u0bbf\u0baf \u0baa\u0b95\u0bcd\u0b95\u0bae\u0bcd",
+       L"\u0baa\u0bc1\u0ba4\u0bbf\u0baf \u0ba4\u0bbe\u0bb5\u0bb2\u0bcd"},
+      // tr
+      {L"Yeni sekme", L"Yeni Sekme"},
+      // zh-CN
+      {L"\u6253\u5f00\u65b0\u7684\u6807\u7b7e\u9875",
+       L"\u65b0\u6807\u7b7e\u9875"},
+      // zh-TW
+      {L"\u65b0\u589e\u5206\u9801", L"\u65b0\u5206\u9801"},
+  };
+  if (button_name.empty()) {
+    return false;
+  }
+  const auto names = std::ranges::find(kDifferent, button_name, &Names::button);
+  // In British English both are "New tab".
+  return title.contains(button_name) ||
+         (names != std::end(kDifferent) && title.contains(names->page));
 }
