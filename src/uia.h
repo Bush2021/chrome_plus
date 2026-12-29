@@ -30,8 +30,11 @@ struct OpenTabs {
 bool SelectTab(const TabHit& hit);
 [[nodiscard]] bool IsWindowFullScreen(HWND hwnd);
 [[nodiscard]] std::optional<OpenTabs> FindOpenTabs(HWND hwnd);
-// What a click to close `tab` of `hwnd` closes.
-[[nodiscard]] TabClose WhatCloses(HWND hwnd, const TabId& tab);
+// What a click to close a tab of `hwnd` closes, when the button went down on
+// `pressed` and up on `released`.
+[[nodiscard]] TabClose WhatCloses(HWND hwnd,
+                                  const TabId& pressed,
+                                  const TabId& released);
 // Call it when `tab` is about to close, so that later counts leave it out.
 void NoteClosingTab(const TabId& tab);
 [[nodiscard]] bool IsOnTabBar(POINT pt);

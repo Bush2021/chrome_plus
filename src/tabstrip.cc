@@ -49,11 +49,22 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
 // ignores it.
 // (`TabContainer::GetModelIndexOfFirstNonClosingTab` in
 // chrome/browser/ui/views/tabs/tab_container.cc)
+//
+// One that slides out from under the cursor before the release gives the click
+// to the tab that is there then, while a press on an open tab closes no other.
+// (`Tab::OnMouseReleased` in chrome/browser/ui/views/tabs/tab.cc)
 TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
-                                 const TabId& clicked,
+                                 const TabId& pressed,
+                                 const TabId& released,
                                  ULONGLONG now) {
   TabClose close{.open_tabs = static_cast<int>(Open(strip, now).size())};
-  const auto first = std::ranges::find(strip.tabs, clicked, &Tab::id);
+  if (pressed != released) {
+    const auto tab = std::ranges::find(strip.tabs, pressed, &Tab::id);
+    if (strip.vertical || tab == strip.tabs.end() || !IsClosing(*tab)) {
+      return close;
+    }
+  }
+  const auto first = std::ranges::find(strip.tabs, released, &Tab::id);
   const auto next =
       std::find_if(first, strip.tabs.end(),
                    [this](const Tab& tab) { return !IsClosing(tab); });

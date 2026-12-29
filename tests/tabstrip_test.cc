@@ -47,7 +47,7 @@ TEST(ClosingTabsTest, TheOnlySelectedTabIsOpen) {
   closing.Add(kTwo, 0);
   const TabStrip strip = Strip({kOne, kTwo}, kTwo);
   EXPECT_EQ(closing.Open(strip, 100).size(), 2u);
-  EXPECT_EQ(closing.WhatCloses(strip, kTwo, 100).tab, kTwo);
+  EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).tab, kTwo);
 }
 
 // Each quick Ctrl+W leaves a tab that looks selected.
@@ -72,15 +72,37 @@ TEST(ClosingTabsTest, AClosingHorizontalTabPassesTheClickOn) {
   ClosingTabs closing;
   closing.Add(kOne, 0);
   const TabStrip strip = Strip({kOne, kTwo}, kTwo);
-  const TabClose close = closing.WhatCloses(strip, kOne, 100);
+  const TabClose close = closing.WhatCloses(strip, kOne, kOne, 100);
   EXPECT_EQ(close.open_tabs, 1);
   EXPECT_EQ(close.tab, kTwo);
+}
+
+// Chrome once closed the last tab this way, on quick middle clicks.
+TEST(ClosingTabsTest, AClosingTabThatSlidAwayGivesTheClickToTheNext) {
+  ClosingTabs closing;
+  closing.Add(kOne, 0);
+  TabStrip strip = Strip({kOne, kTwo}, kTwo);
+  const TabClose close = closing.WhatCloses(strip, kOne, kTwo, 100);
+  EXPECT_EQ(close.open_tabs, 1);
+  EXPECT_EQ(close.tab, kTwo);
+  // It is gone, and the press with it.
+  EXPECT_FALSE(closing.WhatCloses(Strip({kTwo}, kTwo), kOne, kTwo, 100).tab);
+  strip.vertical = true;
+  EXPECT_FALSE(closing.WhatCloses(strip, kOne, kTwo, 100).tab);
+}
+
+TEST(ClosingTabsTest, AnOpenTabKeepsItsPress) {
+  ClosingTabs closing;
+  const TabStrip strip = Strip({kOne, kTwo}, kTwo);
+  EXPECT_FALSE(closing.WhatCloses(strip, kOne, kTwo, 100).tab);
+  EXPECT_FALSE(closing.WhatCloses(strip, {}, kTwo, 100).tab);
 }
 
 TEST(ClosingTabsTest, TheLastTabHasNoneToPassTheClickOnTo) {
   ClosingTabs closing;
   closing.Add(kTwo, 0);
-  EXPECT_FALSE(closing.WhatCloses(Strip({kOne, kTwo}, kOne), kTwo, 100).tab);
+  EXPECT_FALSE(
+      closing.WhatCloses(Strip({kOne, kTwo}, kOne), kTwo, kTwo, 100).tab);
 }
 
 TEST(ClosingTabsTest, AClosingVerticalTabIgnoresTheClick) {
@@ -88,8 +110,8 @@ TEST(ClosingTabsTest, AClosingVerticalTabIgnoresTheClick) {
   closing.Add(kOne, 0);
   TabStrip strip = Strip({kOne, kTwo}, kTwo);
   strip.vertical = true;
-  EXPECT_FALSE(closing.WhatCloses(strip, kOne, 100).tab);
-  EXPECT_EQ(closing.WhatCloses(strip, kTwo, 100).tab, kTwo);
+  EXPECT_FALSE(closing.WhatCloses(strip, kOne, kOne, 100).tab);
+  EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).tab, kTwo);
 }
 
 // Such a tab must still count, or the last tab is taken for the only one.
