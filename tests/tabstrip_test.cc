@@ -121,4 +121,35 @@ TEST(ClosingTabsTest, TabsWithoutAnIdStayOpen) {
   EXPECT_EQ(closing.Open(Strip({kOne, {}, {}}, kOne), 100).size(), 3u);
 }
 
+TEST(IsNewTabPageTitleTest, TheOldStripNamesItsButtonLikeThePage) {
+  EXPECT_TRUE(IsNewTabPageTitle(L"New Tab", L"New Tab"));
+  EXPECT_FALSE(IsNewTabPageTitle(L"Example", L"New Tab"));
+}
+
+// Chrome adds what else is to know about a tab.
+TEST(IsNewTabPageTitleTest, TheTitleIsAPartOfTheTabsName) {
+  EXPECT_TRUE(IsNewTabPageTitle(L"New Tab - Pinned", L"New Tab"));
+}
+
+// Regression: `new_tab_disable` with vertical tabs
+TEST(IsNewTabPageTitleTest, TheNewStripNamesItsButtonLikeTheMenuItem) {
+  EXPECT_TRUE(IsNewTabPageTitle(L"New Tab", L"New tab"));
+  EXPECT_TRUE(IsNewTabPageTitle(L"\u65b0\u6807\u7b7e\u9875",
+                                L"\u6253\u5f00\u65b0\u7684\u6807\u7b7e\u9875"));
+  EXPECT_TRUE(
+      IsNewTabPageTitle(L"\u65b0\u5206\u9801", L"\u65b0\u589e\u5206\u9801"));
+  // British English
+  EXPECT_TRUE(IsNewTabPageTitle(L"New tab", L"New tab"));
+}
+
+TEST(IsNewTabPageTitleTest, APageAboutNewTabsIsNotTheNewTabPage) {
+  constexpr wchar_t kTitle[] = L"How to open links in a new tab";
+  EXPECT_FALSE(IsNewTabPageTitle(kTitle, L"New Tab"));
+  EXPECT_FALSE(IsNewTabPageTitle(kTitle, L"New tab"));
+}
+
+TEST(IsNewTabPageTitleTest, NoButtonNameMatchesNothing) {
+  EXPECT_FALSE(IsNewTabPageTitle(L"New Tab", L""));
+}
+
 }  // namespace

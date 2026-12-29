@@ -4,6 +4,7 @@
 #include <windows.h>
 
 #include <optional>
+#include <string_view>
 #include <vector>
 
 // Tells the tabs apart, wherever they move. Empty when it couldn't be read.
@@ -56,5 +57,10 @@ class ClosingTabs {
 
   std::vector<ClosingTab> tabs_;
 };
+
+// Whether `title`, a tab's name, is that of the New Tab page. No part of the
+// tree says so in Chrome's language but the New Tab button.
+[[nodiscard]] bool IsNewTabPageTitle(std::wstring_view title,
+                                     std::wstring_view button_name);
 
 #endif  // CHROME_PLUS_SRC_TABSTRIP_H_

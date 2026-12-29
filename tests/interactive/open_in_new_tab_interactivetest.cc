@@ -127,6 +127,17 @@ TEST_F(AddressBarTest, NewTabPageOpensInItsTab) {
   EXPECT_TRUE(PagesBecome({"Typed"}));
 }
 
+// Chrome++ once didn't know the New Tab button of vertical tabs, whose name
+// tells it the page's.
+TEST_F(AddressBarTest, NewTabPageOpensInItsTabWithVerticalTabs) {
+  StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"chrome://newtab/"});
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Typed"}));
+}
+
 TEST_F(AddressBarTest, OpensInANewTabWithTheFindBarOpen) {
   Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
   ASSERT_TRUE(OpenFindBar(L"One"));
