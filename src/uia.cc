@@ -38,28 +38,37 @@ class ScopedVariant {
 
 struct CachedClassConditions {
   ComPtr<IUIAutomationCondition> tab_strip_drag_context;
-  ComPtr<IUIAutomationCondition> horizontal_tab_container;
+  ComPtr<IUIAutomationCondition> classic_tab_container;
   ComPtr<IUIAutomationCondition> tab_strip_view;
   ComPtr<IUIAutomationCondition> tab;
   ComPtr<IUIAutomationCondition> tab_view;
   ComPtr<IUIAutomationCondition> tab_close_button;
   ComPtr<IUIAutomationCondition> bookmark_button;
   ComPtr<IUIAutomationCondition> menu_item_view;
+  ComPtr<IUIAutomationCondition> scroll_view;
   ComPtr<IUIAutomationCondition> tab_strip_control_button;
 };
 
 enum class TabContainerKind {
-  kHorizontal,
-  // Chrome 151 rebuilt the vertical strip on the unified TabCollectionNode
-  // system (chrome/browser/ui/views/tabs/common/tab_strip_view.h): the
-  // container is `TabStripView` and tabs are `TabView`. The horizontal strip
-  // moves to the same classes once `tabs::kTabStripUnification` ships enabled.
+  // `TabContainer` with `Tab`s: the horizontal strip without
+  // `tabs::kTabStripUnification`.
+  kClassic,
+  // `TabStripView` with `TabView`s
+  // (chrome/browser/ui/views/tabs/common/tab_strip_view.h): the vertical strip
+  // since Chrome 151, and the horizontal one with
+  // `tabs::kTabStripUnification`.
   kUnified,
 };
 
+constexpr std::initializer_list<std::wstring_view> kTabStripRegionClasses = {
+    // `tabs::kTabStripUnification` chooses between the horizontal ones
+    // (chrome/browser/ui/views/frame/horizontal_tab_strip_region_view.h).
+    L"HorizontalTabStripRegionViewOld", L"HorizontalTabStripRegionViewNew",
+    L"VerticalTabStripRegionView"};
+
 struct TabContainer {
   ComPtr<IUIAutomationElement> element;
-  TabContainerKind kind = TabContainerKind::kHorizontal;
+  TabContainerKind kind = TabContainerKind::kClassic;
 };
 
 // Tab UI resolved for one top-level window, kept until validation fails or
@@ -142,7 +151,7 @@ bool InitializeClassConditions(UiaSession* session) {
                             &tab_container_impl) ||
       FAILED(session->automation->CreateOrCondition(
           tab_container.Get(), tab_container_impl.Get(),
-          conditions.horizontal_tab_container.ReleaseAndGetAddressOf()))) {
+          conditions.classic_tab_container.ReleaseAndGetAddressOf()))) {
     return false;
   }
 
@@ -160,6 +169,8 @@ bool InitializeClassConditions(UiaSession* session) {
                               &conditions.bookmark_button) &&
          CreateClassCondition(session->automation, L"MenuItemView",
                               &conditions.menu_item_view) &&
+         CreateClassCondition(session->automation, L"ScrollView",
+                              &conditions.scroll_view) &&
          CreateClassCondition(session->automation, L"TabStripControlButton",
                               &conditions.tab_strip_control_button);
 }
@@ -611,18 +622,17 @@ uintptr_t WindowId(HWND hwnd) {
 }
 
 TreeScope GetTabElementScope(TabContainerKind kind) {
-  // Horizontal tabs are direct children of the trusted container. Unified
-  // (vertical) tabs are found with a subtree search once the container is
-  // known to be credible.
-  return kind == TabContainerKind::kHorizontal ? TreeScope_Children
-                                               : TreeScope_Subtree;
+  // Classic tabs are direct children of the trusted container. Unified tabs are
+  // found with a subtree search once the container is known to be credible.
+  return kind == TabContainerKind::kClassic ? TreeScope_Children
+                                            : TreeScope_Subtree;
 }
 
 const ComPtr<IUIAutomationCondition>& GetTabElementCondition(
     const UiaSession& session,
     TabContainerKind kind) {
   switch (kind) {
-    case TabContainerKind::kHorizontal:
+    case TabContainerKind::kClassic:
       return session.class_conditions.tab;
     case TabContainerKind::kUnified:
       return session.class_conditions.tab_view;
@@ -632,56 +642,44 @@ const ComPtr<IUIAutomationCondition>& GetTabElementCondition(
 
 // Resolves the tab container inside an already validated tab strip region.
 // The region subtree is content-free, so scoped `FindFirst` is safe here. Trust
-// is anchored on the region itself: popup windows expose no
-// `HorizontalTabStripRegionViewOld`/`VerticalTabStripRegionView`, so tab-like
-// nodes elsewhere can never be misclassified as a tab strip.
+// is anchored on the region itself: popup windows expose none of
+// `kTabStripRegionClasses`, so tab-like nodes elsewhere can never be
+// misclassified as a tab strip.
 std::optional<TabContainer> FindTabContainerInRegion(
     const UiaSession& session,
-    const ComPtr<IUIAutomationElement>& region,
-    bool vertical) {
-  if (vertical) {
-    // The vertical strip is the unified TabCollectionNode system: the subtree
-    // is `TabStripView ▸ ScrollView ▸ Viewport ▸ UnpinnedTabContainerView ▸
-    // TabView`, and pinned tabs are in a `PinnedTabContainerView` beside it.
-    // The scoped `FindFirst` also matters functionally: Chromium materializes
-    // this subtree lazily, and tree-walker navigation below `TabStripView`
-    // returns no children until a scoped Find query has touched it.
-    if (const auto container = FindFirstDescendantByClass(
-            region, session.class_conditions.tab_strip_view)) {
-      return TabContainer{container, TabContainerKind::kUnified};
-    }
-    return std::nullopt;
+    const ComPtr<IUIAutomationElement>& region) {
+  // The unified subtree is `TabStripView ▸ ScrollView ▸ Viewport ▸
+  // UnpinnedTabContainerView ▸ TabView`, and pinned tabs are in a
+  // `PinnedTabContainerView` in a `ScrollView` beside it. The scoped
+  // `FindFirst` also matters functionally: Chromium materializes this subtree
+  // lazily, and tree-walker navigation below `TabStripView` returns no children
+  // until a scoped Find query has touched it.
+  if (const auto container = FindFirstDescendantByClass(
+          region, session.class_conditions.tab_strip_view)) {
+    return TabContainer{container, TabContainerKind::kUnified};
   }
 
   if (const auto tab_strip = FindFirstDescendantByClass(
           region, session.class_conditions.tab_strip_drag_context)) {
     if (const auto container = FindSiblingByClasses(
             session, tab_strip, {L"TabContainer", L"TabContainerImpl"})) {
-      return TabContainer{container, TabContainerKind::kHorizontal};
+      return TabContainer{container, TabContainerKind::kClassic};
     }
   }
 
   if (const auto container = FindFirstDescendantByClass(
-          region, session.class_conditions.horizontal_tab_container)) {
-    return TabContainer{container, TabContainerKind::kHorizontal};
+          region, session.class_conditions.classic_tab_container)) {
+    return TabContainer{container, TabContainerKind::kClassic};
   }
   return std::nullopt;
 }
 
-// Chrome 152 renamed `HorizontalTabStripRegionView` to
-// `HorizontalTabStripRegionViewOld` and put a rewritten
-// `HorizontalTabStripRegionViewNew` behind `tabs::kTabStripUnification`
-// (crrev.com/c/7963961, chrome/browser/ui/views/frame/
-// horizontal_tab_strip_region_view.h). The flagged `New` view hosts a
-// different subtree (TabCollectionNode) and needs its own container
-// resolution once it ships enabled.
 ComPtr<IUIAutomationElement> FindTabStripRegion(
     const UiaSession& session,
     const ComPtr<IUIAutomationElement>& anchor) {
-  return FindShallowDescendantByClasses(
-      session.control_view_walker.Get(), anchor,
-      {L"HorizontalTabStripRegionViewOld", L"VerticalTabStripRegionView"},
-      /*max_visited=*/256);
+  return FindShallowDescendantByClasses(session.control_view_walker.Get(),
+                                        anchor, kTabStripRegionClasses,
+                                        /*max_visited=*/256);
 }
 
 void LogResolvedTabUi(HWND hwnd,
@@ -807,8 +805,7 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
   }
 
   if (region) {
-    const bool vertical = HasClassName(region, {L"VerticalTabStripRegionView"});
-    if (auto container = FindTabContainerInRegion(*session, region, vertical)) {
+    if (auto container = FindTabContainerInRegion(*session, region)) {
       cache.region = region;
       cache.container = std::move(*container);
       LogResolvedTabUi(hwnd, cache, route);
@@ -830,7 +827,7 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
             /*max_visited=*/512)) {
       const TabContainerKind kind = HasClassName(container, {L"TabStripView"})
                                         ? TabContainerKind::kUnified
-                                        : TabContainerKind::kHorizontal;
+                                        : TabContainerKind::kClassic;
       cache.container = TabContainer{container, kind};
       LogResolvedTabUi(hwnd, cache, L" (fullscreen)");
       return &cache;
@@ -1017,7 +1014,7 @@ TabId GetTabId(const ComPtr<IUIAutomationElement>& tab) {
 
 TabStrip ReadTabStrip(const UiaSession& session,
                       const TabContainer& tab_container) {
-  TabStrip strip{.vertical = tab_container.kind == TabContainerKind::kUnified};
+  TabStrip strip{.unified = tab_container.kind == TabContainerKind::kUnified};
   for (const auto& tab : FindRawTabElements(session, tab_container)) {
     strip.tabs.push_back({GetTabId(tab), IsSelected(tab)});
   }
@@ -1035,8 +1032,7 @@ ComPtr<IUIAutomationElement> FindRawTabStripRegionAncestor(
             element.Get(), parent.ReleaseAndGetAddressOf()))) {
       return nullptr;
     }
-    if (HasClassName(parent, {L"HorizontalTabStripRegionViewOld",
-                              L"VerticalTabStripRegionView"})) {
+    if (HasClassName(parent, kTabStripRegionClasses)) {
       return parent;
     }
     element = std::move(parent);
@@ -1078,6 +1074,41 @@ std::optional<std::wstring> GetNewTabButtonName(const UiaSession& session,
     cached_name = name;
   }
   return cached_name;
+}
+
+// The tab that a click at `pt` reaches.
+ComPtr<IUIAutomationElement> FindTabElementAt(const UiaSession& session,
+                                              const TabContainer& tab_container,
+                                              POINT pt) {
+  const auto contains_point =
+      [pt](const ComPtr<IUIAutomationElement>& element) {
+        return ContainsPoint(element, pt);
+      };
+  if (tab_container.kind == TabContainerKind::kClassic) {
+    return FindFirstInArray(FindTabElements(session, tab_container),
+                            contains_point);
+  }
+
+  // Tabs scrolled out of a `ScrollView` keep their rectangles, which then lie
+  // under what is beside it: the pinned tabs, the New Tab button.
+  // (`ViewAXPlatformNodeDelegate::GetBoundsRect` in
+  // ui/views/accessibility/view_ax_platform_node_delegate.cc doesn't clip)
+  ComPtr<IUIAutomationElementArray> scroll_views;
+  if (FAILED(tab_container.element->FindAll(
+          TreeScope_Subtree, session.class_conditions.scroll_view.Get(),
+          scroll_views.ReleaseAndGetAddressOf()))) {
+    return nullptr;
+  }
+  const auto tabs = FindTabElements(
+      session,
+      {FindFirstInArray(scroll_views, contains_point), tab_container.kind});
+  // A tab that is closing overlaps the next one, which gets the click.
+  const auto open_tab =
+      FindFirstInArray(tabs, [&](const ComPtr<IUIAutomationElement>& element) {
+        return contains_point(element) &&
+               !session.closing_tabs.IsClosing(GetTabId(element));
+      });
+  return open_tab ? open_tab : FindFirstInArray(tabs, contains_point);
 }
 
 ComPtr<IUIAutomationElement> FindBookmarkInAnchor(
@@ -1257,11 +1288,7 @@ std::optional<TabHit> FindTabAt(POINT pt) {
     return std::nullopt;
   }
 
-  const auto tab =
-      FindFirstInArray(FindTabElements(*session, ui->container),
-                       [pt](const ComPtr<IUIAutomationElement>& element) {
-                         return ContainsPoint(element, pt);
-                       });
+  const auto tab = FindTabElementAt(*session, ui->container, pt);
   if (!tab) {
     return std::nullopt;
   }

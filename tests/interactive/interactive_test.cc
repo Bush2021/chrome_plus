@@ -122,6 +122,9 @@ void InteractiveTest::TearDown() {
 void InteractiveTest::StartWithUrls(std::wstring_view ini,
                                     const std::vector<std::wstring>& urls,
                                     std::wstring_view switches) {
+  // Where the last test left the cursor, a tab may be about to appear.
+  MoveTo({::GetSystemMetrics(SM_CXSCREEN) / 2,
+          ::GetSystemMetrics(SM_CYSCREEN) / 2});
   chrome_->WriteIni(ini);
   launcher_ = chrome_->Launch(
       // Maximized, the window fits the screen at any scale.

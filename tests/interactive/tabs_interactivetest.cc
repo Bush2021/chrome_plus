@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
 #include <functional>
 #include <optional>
 #include <string>
@@ -16,6 +17,10 @@
 using namespace std::chrono_literals;
 
 namespace {
+
+// `tabs::kTabStripUnification` in chrome/browser/ui/tabs/features.cc
+constexpr wchar_t kNewTabStrip[] =
+    L"--enable-features=TabStripUnification,IPH_TabScrollButtonFeature";
 
 class TabsTest : public InteractiveTest {
  protected:
@@ -120,7 +125,11 @@ TEST_F(TabsTest, QuickClicksOnCloseButtonsCloseThoseTabs) {
   // The next button is under the cursor only once the tabs have moved.
   SetAnimations(false);
   Start(L"", {L"One", L"Two", L"Three", L"Four"});
-  DoubleClick(CloseButtonPoint(L"One"));
+  const POINT button = CloseButtonPoint(L"One");
+  Click(button);
+  // The new strip moves them in the next frame.
+  std::this_thread::sleep_for(200ms);
+  Click(button);
   EXPECT_TRUE(PagesBecome({"Four", "Three"}));
 }
 
@@ -432,12 +441,18 @@ TEST_F(TabsTest, KeepsTheLastTabOnQuickRightClicks) {
   EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kRight));
 }
 
-// A vertical tab that is closing ignores clicks. A horizontal one passes them
-// on to the next tab.
+// A vertical tab that is closing ignores clicks. One of the old horizontal
+// strip passes them on to the next tab.
 TEST_F(TabsTest, KeepsTheLastVerticalTabOnQuickRightClicks) {
   Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
   Command(kToggleVerticalTabs);
   std::this_thread::sleep_for(1s);
+  EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kRight));
+}
+
+TEST_F(TabsTest, KeepsTheLastTabOfTheNewStripOnQuickRightClicks) {
+  StartWithUrls(L"[tabs]\r\nright_click_close=1\r\n",
+                {Page(L"One"), Page(L"Two"), Page(L"Three")}, kNewTabStrip);
   EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kRight));
 }
 
@@ -514,7 +529,10 @@ TEST_F(TabsTest, TabsInACollapsedGroupCount) {
   }));
   // Until Chrome has laid out the group, its header is elsewhere.
   TabPoint(L"Grouped");
-  const std::vector<RECT> headers = ui_.FindByClass(window_, L"TabGroupHeader");
+  std::vector<RECT> headers = ui_.FindByClass(window_, L"TabGroupHeader");
+  if (headers.empty()) {
+    headers = ui_.FindByClass(window_, L"TabGroupHeaderView");
+  }
   ASSERT_EQ(headers.size(), 1u);
   Click(Center(headers.front()));
   ASSERT_TRUE(SelectedBecomes(L"Visible"));
@@ -567,6 +585,46 @@ TEST_F(TabsTest, GesturesFollowTheTabsToTheSideAndBack) {
   std::this_thread::sleep_for(1s);
   DoubleClick(TabPoint(L"Four"));
   EXPECT_TRUE(PagesBecome({"Five"}));
+}
+
+TEST_F(TabsTest, GesturesWorkInTheNewStrip) {
+  StartWithUrls(L"[tabs]\r\nright_click_close=1\r\n",
+                {Page(L"One"), Page(L"Two"), Page(L"Three"), Page(L"Four")},
+                kNewTabStrip);
+  ASSERT_EQ(ui_.FindByClass(window_, L"HorizontalTabStripRegionViewNew").size(),
+            1u);
+  Wheel(TabPoint(L"One"), 1);
+  EXPECT_TRUE(SelectedBecomes(L"Three"));
+  DoubleClick(TabPoint(L"Two"));
+  EXPECT_TRUE(PagesBecome({"Four", "One", "Three"}));
+  Click(TabPoint(L"One"), Button::kRight);
+  EXPECT_TRUE(PagesBecome({"Four", "Three"}));
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(PagesBecome({"Four"}));
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(IsReplaced("Four"));
+}
+
+// To UI Automation, a tab scrolled out of the new strip is under the button.
+TEST_F(TabsTest, RightClickOnTheNewTabButtonOpensItsMenu) {
+  std::vector<std::wstring> urls;
+  for (int i = 0; i < 30; ++i) {
+    urls.push_back(Page(std::format(L"Tab{:02}", i)));
+  }
+  StartWithUrls(L"[tabs]\r\nright_click_close=1\r\n", urls, kNewTabStrip);
+  ::ShowWindow(window_, SW_RESTORE);
+  ::SetWindowPos(window_, nullptr, 0, 0, 600, 600, SWP_NOZORDER);
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"Tab00"));
+  std::this_thread::sleep_for(1s);
+  const std::vector<RECT> buttons = ui_.FindByClass(window_, L"NewTabButton");
+  ASSERT_EQ(buttons.size(), 1u);
+  const POINT button = Center(buttons.front());
+  ASSERT_TRUE(std::ranges::any_of(ui_.Tabs(window_), [&](const Tab& tab) {
+    return ::PtInRect(&tab.rect, button);
+  }));
+  Click(button, Button::kRight);
+  EXPECT_TRUE(WaitUntil([&] { return ui_.MenuOpen(pid_, window_); }));
 }
 
 // Chrome++ once didn't see pinned vertical tabs, and Ctrl+W on one closed the

@@ -11,8 +11,8 @@ void ClosingTabs::Add(const TabId& tab, ULONGLONG now) {
   }
 }
 
-bool ClosingTabs::IsClosing(const Tab& tab) const {
-  return std::ranges::contains(tabs_, tab.id, &ClosingTab::id);
+bool ClosingTabs::IsClosing(const TabId& tab) const {
+  return std::ranges::contains(tabs_, tab, &ClosingTab::id);
 }
 
 std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
@@ -27,7 +27,7 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
   // person to stay, or it is pinned and Chrome wants Ctrl+W twice. The tabs
   // noted before it only look selected.
   if (std::ranges::none_of(strip.tabs, [this](const Tab& tab) {
-        return tab.selected && !IsClosing(tab);
+        return tab.selected && !IsClosing(tab.id);
       })) {
     const auto last =
         std::ranges::find_last_if(tabs_, [&strip](const ClosingTab& closing) {
@@ -40,18 +40,21 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
   }
 
   std::vector<Tab> open = strip.tabs;
-  std::erase_if(open, [this](const Tab& tab) { return IsClosing(tab); });
+  std::erase_if(open, [this](const Tab& tab) { return IsClosing(tab.id); });
   return open;
 }
 
-// A horizontal tab that is closing passes a click to close it on to the next
-// open one, so that each of a few quick clicks closes a tab. A vertical one
-// ignores it.
+// In the old strip a tab that is closing passes a click to close it on to the
+// next open one, so that each of a few quick clicks closes a tab. In the new
+// one it ignores clicks.
 // (`TabContainer::GetModelIndexOfFirstNonClosingTab` in
-// chrome/browser/ui/views/tabs/tab_container.cc)
+// chrome/browser/ui/views/tabs/tab_container.cc,
+// `TabCollectionAnimatingLayoutManager::AnimateAndDestroyChildView` in
+// chrome/browser/ui/views/tabs/common/tab_collection_animating_layout_manager.cc)
 //
-// One that slides out from under the cursor before the release gives the click
-// to the tab that is there then, while a press on an open tab closes no other.
+// One of the old strip that slides out from under the cursor before the release
+// gives the click to the tab that is there then, while a press on an open tab
+// closes no other.
 // (`Tab::OnMouseReleased` in chrome/browser/ui/views/tabs/tab.cc)
 TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
                                  const TabId& pressed,
@@ -60,15 +63,15 @@ TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
   TabClose close{.open_tabs = static_cast<int>(Open(strip, now).size())};
   if (pressed != released) {
     const auto tab = std::ranges::find(strip.tabs, pressed, &Tab::id);
-    if (strip.vertical || tab == strip.tabs.end() || !IsClosing(*tab)) {
+    if (strip.unified || tab == strip.tabs.end() || !IsClosing(pressed)) {
       return close;
     }
   }
   const auto first = std::ranges::find(strip.tabs, released, &Tab::id);
   const auto next =
       std::find_if(first, strip.tabs.end(),
-                   [this](const Tab& tab) { return !IsClosing(tab); });
-  if (next != strip.tabs.end() && (next == first || !strip.vertical)) {
+                   [this](const Tab& tab) { return !IsClosing(tab.id); });
+  if (next != strip.tabs.end() && (next == first || !strip.unified)) {
     close.tab = next->id;
   }
   return close;

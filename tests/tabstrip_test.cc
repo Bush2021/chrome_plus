@@ -68,7 +68,7 @@ TEST(ClosingTabsTest, AClosingTabOfAnotherWindowIsNoneOfThisOne) {
   EXPECT_EQ(Ids(closing.Open(Strip({kOne, kThree}, kOne), 100)), TabIds{kOne});
 }
 
-TEST(ClosingTabsTest, AClosingHorizontalTabPassesTheClickOn) {
+TEST(ClosingTabsTest, AClosingTabOfTheOldStripPassesTheClickOn) {
   ClosingTabs closing;
   closing.Add(kOne, 0);
   const TabStrip strip = Strip({kOne, kTwo}, kTwo);
@@ -87,7 +87,7 @@ TEST(ClosingTabsTest, AClosingTabThatSlidAwayGivesTheClickToTheNext) {
   EXPECT_EQ(close.tab, kTwo);
   // It is gone, and the press with it.
   EXPECT_FALSE(closing.WhatCloses(Strip({kTwo}, kTwo), kOne, kTwo, 100).tab);
-  strip.vertical = true;
+  strip.unified = true;
   EXPECT_FALSE(closing.WhatCloses(strip, kOne, kTwo, 100).tab);
 }
 
@@ -105,11 +105,11 @@ TEST(ClosingTabsTest, TheLastTabHasNoneToPassTheClickOnTo) {
       closing.WhatCloses(Strip({kOne, kTwo}, kOne), kTwo, kTwo, 100).tab);
 }
 
-TEST(ClosingTabsTest, AClosingVerticalTabIgnoresTheClick) {
+TEST(ClosingTabsTest, AClosingTabOfTheNewStripIgnoresTheClick) {
   ClosingTabs closing;
   closing.Add(kOne, 0);
   TabStrip strip = Strip({kOne, kTwo}, kTwo);
-  strip.vertical = true;
+  strip.unified = true;
   EXPECT_FALSE(closing.WhatCloses(strip, kOne, kOne, 100).tab);
   EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).tab, kTwo);
 }

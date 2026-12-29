@@ -17,7 +17,9 @@ struct Tab {
 // The tabs of one window in order, with those hidden in a collapsed group.
 struct TabStrip {
   std::vector<Tab> tabs;
-  bool vertical = false;
+  // Chrome's new strip, vertical or horizontal, rather than the old horizontal
+  // one.
+  bool unified = false;
 };
 
 // What a click to close a tab does.
@@ -43,14 +45,14 @@ class ClosingTabs {
                                     const TabId& pressed,
                                     const TabId& released,
                                     ULONGLONG now);
+  // As of the last call of the two above.
+  [[nodiscard]] bool IsClosing(const TabId& tab) const;
 
  private:
   struct ClosingTab {
     TabId id;
     ULONGLONG since = 0;
   };
-
-  [[nodiscard]] bool IsClosing(const Tab& tab) const;
 
   std::vector<ClosingTab> tabs_;
 };
