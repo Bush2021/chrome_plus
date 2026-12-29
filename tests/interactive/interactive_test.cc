@@ -260,7 +260,8 @@ bool InteractiveTest::PagesBecome(const Titles& titles) {
 
 bool InteractiveTest::PagesStay(const Titles& titles) {
   std::this_thread::sleep_for(1s);
-  if (Pages() == titles) {
+  // On a CI runner, a page can still be named after its URL then.
+  if (PagesBecome(titles)) {
     return true;
   }
   std::cout << "Pages: " << devtools_->Call("Target.getTargets") << '\n';

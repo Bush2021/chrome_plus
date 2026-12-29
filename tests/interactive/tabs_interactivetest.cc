@@ -31,6 +31,22 @@ class TabsTest : public InteractiveTest {
     std::this_thread::sleep_for(1s);
     return replaced();
   }
+
+  // Whether quick clicks at `point` close every tab but the last one, `title`,
+  // which is replaced. Not a fixed number of clicks: Chrome can ignore those on
+  // a tab that is closing, and a CI runner once took 2 s to close one.
+  bool QuickClicksReplace(const std::string& title,
+                          POINT point,
+                          Button button) {
+    WaitUntil([&] {
+      for (int i = 0; i < 10; ++i) {
+        Click(point, button);
+      }
+      const Titles pages = Pages();
+      return pages.empty() || (pages.size() == 1 && pages.front() != title);
+    });
+    return IsReplaced(title);
+  }
 };
 
 // Regression: #199
@@ -174,8 +190,17 @@ TEST_F(TabsTest, WheelWithTheRightButtonSwitchesTabsWithoutAMenu) {
 }
 
 TEST_F(TabsTest, PartOfAWheelNotchLeavesTheMenuOfTheRightButton) {
-  Start(L"", {L"One", L"Two"});
+  StartWithUrls(
+      L"", {Page(L"One"), Page(L"Two",
+                               L"<script>addEventListener('mousedown', () "
+                               L"=> document.title = 'Pressed')</script>")});
   const POINT page = PagePoint();
+  // On a CI runner, a page now and then gets no mouse events in its first
+  // seconds. A right click would open a menu, which takes the next press.
+  ASSERT_TRUE(WaitUntil([&] {
+    Click(page);
+    return WaitUntil([&] { return Selected().starts_with(L"Pressed"); }, 2s);
+  }));
   ButtonDown(page, Button::kRight);
   TurnWheel(page, WHEEL_DELTA / 4);
   ButtonUp(page, Button::kRight);
@@ -298,12 +323,13 @@ TEST_F(TabsTest, HeldCtrlWReachesThePageOfAnAppWindow) {
   StartWithUrls(L"", {L"--app=" + CtrlWPage()});
   Click(PagePoint());
   KeyDown(VK_CONTROL);
-  for (int i = 0; i < 5; ++i) {
+  // Windows merges repeats that Chrome hasn't read yet, so wait for each.
+  for (const char* count : {"1", "2", "3", "4", "5"}) {
     KeyDown('W');
+    EXPECT_TRUE(PagesBecome({count}));
   }
   KeyUp('W');
   KeyUp(VK_CONTROL);
-  EXPECT_TRUE(PagesBecome({"5"}));
 }
 
 TEST_F(TabsTest, HeldCtrlWReachesThePageInFullscreen) {
@@ -312,12 +338,12 @@ TEST_F(TabsTest, HeldCtrlWReachesThePageInFullscreen) {
   Press(VK_F11);
   std::this_thread::sleep_for(2s);
   KeyDown(VK_CONTROL);
-  for (int i = 0; i < 5; ++i) {
+  for (const char* count : {"1", "2", "3", "4", "5"}) {
     KeyDown('W');
+    EXPECT_TRUE(PagesBecome({count, "Other"}));
   }
   KeyUp('W');
   KeyUp(VK_CONTROL);
-  EXPECT_TRUE(PagesBecome({"5", "Other"}));
 }
 
 // The person still holds W when Chrome gets the one of Ctrl+W.
@@ -380,20 +406,12 @@ TEST_F(TabsTest, MiddleClickWhileTheTabsSlideClosesNone) {
 
 TEST_F(TabsTest, KeepsTheLastTabOnQuickMiddleClicks) {
   Start(L"", {L"One", L"Two", L"Three"});
-  const POINT one = TabPoint(L"One");
-  for (int i = 0; i < 5; ++i) {
-    Click(one, Button::kMiddle);
-  }
-  EXPECT_TRUE(IsReplaced("Three"));
+  EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kMiddle));
 }
 
 TEST_F(TabsTest, KeepsTheLastTabOnQuickRightClicks) {
   Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
-  const POINT one = TabPoint(L"One");
-  for (int i = 0; i < 5; ++i) {
-    Click(one, Button::kRight);
-  }
-  EXPECT_TRUE(IsReplaced("Three"));
+  EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kRight));
 }
 
 // A vertical tab that is closing ignores clicks. A horizontal one passes them
@@ -402,11 +420,7 @@ TEST_F(TabsTest, KeepsTheLastVerticalTabOnQuickRightClicks) {
   Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
   Command(kToggleVerticalTabs);
   std::this_thread::sleep_for(1s);
-  const POINT one = TabPoint(L"One");
-  for (int i = 0; i < 5; ++i) {
-    Click(one, Button::kRight);
-  }
-  EXPECT_TRUE(IsReplaced("Three"));
+  EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kRight));
 }
 
 TEST_F(TabsTest, KeepsTheLastTabOnQuickClicksOnCloseButtons) {
@@ -480,7 +494,8 @@ TEST_F(TabsTest, TabsInACollapsedGroupCount) {
     Press(VK_ESCAPE);
     return WaitUntil(in_front, 2s);
   }));
-  std::this_thread::sleep_for(500ms);
+  // Until Chrome has laid out the group, its header is elsewhere.
+  TabPoint(L"Grouped");
   const std::vector<RECT> headers = ui_.FindByClass(window_, L"TabGroupHeader");
   ASSERT_EQ(headers.size(), 1u);
   Click(Center(headers.front()));
