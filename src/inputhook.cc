@@ -7,6 +7,7 @@
 #include <utility>
 #include <vector>
 
+#include "config.h"
 #include "debuglog.h"
 
 namespace {
@@ -144,6 +145,11 @@ void InstallInputHooks() {
                                 GetCurrentThreadId());
   if (!mouse_hook) {
     DebugLog("Mouse hook failed: error {}", ::GetLastError());
+  }
+  // This one runs for every message, and only bookmarks need it
+  // (`HoldKeysForMouse`).
+  if (GetConfig().open_bookmark_new_tab == 0) {
+    return;
   }
   message_hook = SetWindowsHookEx(WH_GETMESSAGE, GetMessageProc,
                                   /*hmod=*/nullptr, GetCurrentThreadId());

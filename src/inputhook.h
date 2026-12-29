@@ -18,7 +18,8 @@ bool IsKeyPressed(int vk);
 bool IsPastDragDistance(POINT from, POINT to, HWND hwnd);
 
 // Has Chrome see `keys` (`MK_CONTROL`, `MK_SHIFT`) held for the mouse message
-// that a handler is looking at and passes on.
+// that a handler is looking at and passes on. Works only with
+// `open_bookmark_new_tab` on.
 void HoldKeysForMouse(WPARAM keys);
 
 void InstallInputHooks();
