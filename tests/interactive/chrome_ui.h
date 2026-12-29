@@ -39,6 +39,8 @@ class ChromeUi {
                                 std::wstring_view class_name) const;
   // The text in the first field of `window` whose class is `class_name`.
   std::wstring FieldText(HWND window, std::wstring_view class_name) const;
+  // The text in the field that has the keyboard.
+  std::wstring FocusedText() const;
   // Whether a window of `pid` other than `main` shows a menu.
   bool MenuOpen(DWORD pid, HWND main) const;
   std::optional<RECT> FocusedRect() const;
