@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cwctype>
 #include <optional>
-#include <ranges>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -56,18 +56,8 @@ constexpr std::pair<std::wstring_view, UINT> kSpecialKeys[] = {
     {L"pgdn", VK_NEXT},  // alias
 };
 
-constexpr bool EqualsIgnoreCase(std::wstring_view a, std::wstring_view b) {
-  if (a.size() != b.size())
-    return false;
-  for (size_t i = 0; i < a.size(); ++i) {
-    if (std::towlower(a[i]) != std::towlower(b[i]))  // case-insensitive
-      return false;
-  }
-  return true;
-}
-
 template <size_t N>
-constexpr std::optional<UINT> FindInKeyMap(
+std::optional<UINT> FindInKeyMap(
     std::wstring_view key,
     const std::pair<std::wstring_view, UINT> (&map)[N]) {
   for (const auto& [name, code] : map) {
@@ -117,9 +107,8 @@ std::optional<UINT> ParseCharacterKey(std::wstring_view key) {
 
 std::optional<KeyCombo> ParseKeyCombo(std::wstring_view text) {
   KeyCombo combo;
-  for (const auto& part : std::views::split(text, L'+')) {
-    const std::wstring_view key =
-        TrimSpaces(std::wstring_view(part.begin(), part.end()));
+  for (const std::wstring& part : StringSplit(text, L'+')) {
+    const std::wstring_view key = TrimSpaces(part);
     if (key.empty())
       continue;
     if (const auto modifier = FindInKeyMap(key, kModifierKeys)) {

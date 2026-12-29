@@ -2,11 +2,8 @@
 
 #include <windows.h>
 
-#include <shlwapi.h>
-
 #include <atomic>
 #include <cstring>
-#include <mutex>
 #include <string>
 #include <string_view>
 
@@ -27,17 +24,10 @@ std::atomic<HKEY> rename_command_key{nullptr};
 // The running browser's version, from the loaded `chrome.dll`'s version
 // resource: the same `VS_FIXEDFILEINFO` that `version_info::GetVersion` uses,
 // and so the value `InstalledVersionPoller` compares the registry `pv` against
-// (chrome/browser/upgrade_detector/installed_version_poller.cc). The first `pv`
-// read can arrive before `chrome.dll` is loaded, so keep retrying (cheaply)
-// until it resolves rather than caching an empty result.
+// (chrome/browser/upgrade_detector/installed_version_poller.cc). Empty before
+// `chrome.dll` is loaded.
 std::wstring RunningChromeVersion() {
-  static std::mutex mutex;
-  static std::wstring cached;
-  std::lock_guard<std::mutex> lock(mutex);
-  if (cached.empty()) {
-    cached = GetModuleVersion(GetModuleHandleW(L"chrome.dll"));
-  }
-  return cached;
+  return GetModuleVersion(GetModuleHandleW(L"chrome.dll"));
 }
 
 LSTATUS AnswerString(const std::wstring& value,
@@ -94,10 +84,10 @@ LSTATUS APIENTRY MyRegQueryValueExW(HKEY hKey,
                                     LPBYTE lpData,
                                     LPDWORD lpcbData) {
   if (hKey && hKey == rename_command_key.load() && lpValueName &&
-      lstrcmpiW(lpValueName, L"CommandLine") == 0) {
+      EqualsIgnoreCase(lpValueName, L"CommandLine")) {
     return AnswerString(FinishUpdateCommandLine(), lpType, lpData, lpcbData);
   }
-  if (lpValueName && lstrcmpiW(lpValueName, L"pv") == 0) {
+  if (lpValueName && EqualsIgnoreCase(lpValueName, L"pv")) {
     std::wstring version;
     if (config.managed_updates) {
       version = StagedChromeVersion().value_or(L"");
@@ -139,7 +129,8 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
                                  REGSAM samDesired,
                                  PHKEY phkResult) {
   const bool clients_key =
-      phkResult && lpSubKey && StrStrIW(lpSubKey, L"Google\\Update\\Clients\\");
+      phkResult && lpSubKey &&
+      ContainsIgnoreCase(lpSubKey, L"Google\\Update\\Clients\\");
   if (config.managed_updates && clients_key && hKey == HKEY_CURRENT_USER &&
       std::wstring_view(lpSubKey).ends_with(L"\\Commands\\cmd") &&
       StagedChromeVersion()) {

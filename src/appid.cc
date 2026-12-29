@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <propkey.h>
-#include <shlwapi.h>
 #include <shobjidl.h>
 #include <wrl/client.h>
 
@@ -12,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <span>
 #include <string>
 #include <string_view>
@@ -95,9 +95,8 @@ bool TargetsAppDir(IShellLinkW* link) {
       S_OK) {
     return false;
   }
-  ::PathRemoveFileSpecW(path.data());
-  return ::CompareStringOrdinal(path.data(), -1, GetAppDir().c_str(), -1,
-                                TRUE) == CSTR_EQUAL;
+  return EqualsIgnoreCase(
+      std::filesystem::path(path.data()).parent_path().native(), GetAppDir());
 }
 
 // Forwards to the wrapped object. A QueryInterface for anything but `Interface`

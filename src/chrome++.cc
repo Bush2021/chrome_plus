@@ -5,7 +5,6 @@
 #include <atomic>
 #include <optional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "aboutpage.h"
@@ -101,7 +100,8 @@ void ChromePlus() {
   // Ignore enterprise policies.
   IgnorePolicies();
 
-  // Initialize key mapping and translate key
+  // Initialize key mapping and translate key. Their handlers come before those
+  // of the tabs, so that a mapped key does what it is mapped to.
   KeyMapping();
 
   // Enhancement of the address bar, tab, and bookmark.
@@ -132,12 +132,12 @@ void RunStartupCommands() {
   if (config.launch_on_startup.empty() && config.launch_on_exit.empty()) {
     return;
   }
-  std::thread([] {
+  StartThread([](void*) -> DWORD {
     const std::wstring directory_id = WaitForOwnedUserDataDirId();
     const std::wstring mutex_name = L"Local\\chrome++-launch-" + directory_id;
     const HANDLE mutex = ::CreateMutexW(nullptr, FALSE, mutex_name.c_str());
     if (!mutex || ::WaitForSingleObject(mutex, INFINITE) == WAIT_FAILED) {
-      return;
+      return 0;
     }
     should_run_exit_cmd = true;
     LaunchCommands(config.launch_on_startup);
@@ -146,17 +146,19 @@ void RunStartupCommands() {
     // returns WAIT_ABANDONED, which here means only that the holder is gone.
     // https://learn.microsoft.com/en-us/windows/win32/sync/mutex-objects
     ::Sleep(INFINITE);
-  }).detach();
+    return 0;
+  });
 }
 
 void LogBrowserDetailsOnceOwned() {
   if (!IsDebugLogEnabled()) {
     return;
   }
-  std::thread([] {
+  StartThread([](void*) -> DWORD {
     WaitForOwnedUserDataDirId();
     LogBrowserDetails();
-  }).detach();
+    return 0;
+  });
 }
 
 // ExitProcess ends every other thread before DLL_PROCESS_DETACH, and with them

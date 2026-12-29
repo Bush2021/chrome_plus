@@ -554,6 +554,6 @@ bool TabBookmarkKeyboardHandler(WPARAM wParam, LPARAM lParam) {
 }  // namespace
 
 void TabBookmark() {
-  RegisterMouseHandler(TabBookmarkMouseHandler, HandlerPriority::kNormal);
-  RegisterKeyboardHandler(TabBookmarkKeyboardHandler, HandlerPriority::kNormal);
+  RegisterMouseHandler(TabBookmarkMouseHandler);
+  RegisterKeyboardHandler(TabBookmarkKeyboardHandler);
 }

@@ -96,6 +96,10 @@ std::vector<std::wstring> ParseCommandLineArgs(const std::wstring& command_line,
   return args;
 }
 
+std::wstring JoinWithSpaces(const std::vector<std::wstring>& parts) {
+  return parts | std::views::join_with(L' ') | std::ranges::to<std::wstring>();
+}
+
 // Splits `args` at each switch, so that a value can hold spaces with or without
 // quotation marks around it or the whole switch. The marks aren't part of the
 // argument, as on a command line.
@@ -126,8 +130,7 @@ std::vector<std::wstring> ParseConfiguredArgs(std::wstring_view args) {
     std::wstring arg(args.substr(start, end - start));
     TrimTrailingWhitespace(arg);
     if (arg.contains(L'"')) {
-      arg = ParseCommandLineArgs(L"chrome.exe " + arg) |
-            std::views::join_with(L' ') | std::ranges::to<std::wstring>();
+      arg = JoinWithSpaces(ParseCommandLineArgs(L"chrome.exe " + arg));
     }
     result.push_back(std::move(arg));
     start = end == args.size() ? std::wstring_view::npos : end + 1;
@@ -211,26 +214,18 @@ void InjectConfigPaths(std::vector<std::wstring>& args,
   }
 }
 
-std::wstring JoinArgsString(const std::vector<std::wstring>& lines,
-                            std::wstring_view delimiter) {
-  if (lines.empty()) {
-    return L"";
-  }
-  return lines | std::views::transform(QuoteArgument) |
-         std::views::join_with(delimiter) | std::ranges::to<std::wstring>();
-}
-
 // Reassemble final command line from arguments and suffix.
 std::wstring ReassembleCommandLine(const std::vector<std::wstring>& args,
                                    const std::wstring& suffix) {
-  std::wstring result = JoinArgsString(args, L" ");
-  if (!suffix.empty()) {
-    if (!result.empty()) {
-      result.push_back(L' ');
-    }
-    result.append(suffix);
+  std::vector<std::wstring> quoted;
+  quoted.reserve(args.size() + 1);
+  for (const std::wstring& arg : args) {
+    quoted.push_back(QuoteArgument(arg));
   }
-  return result;
+  if (!suffix.empty()) {
+    quoted.push_back(suffix);
+  }
+  return JoinWithSpaces(quoted);
 }
 
 }  // namespace

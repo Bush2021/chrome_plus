@@ -11,6 +11,10 @@
 std::wstring GetExePath();
 const std::wstring& GetAppDir();
 
+// Compares as Windows compares file names and registry keys.
+bool EqualsIgnoreCase(std::wstring_view a, std::wstring_view b);
+bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part);
+
 std::wstring_view TrimSpaces(std::wstring_view text);
 // Splits `str` at each `delim`. With `enclosure`, also trims spaces and one
 // pair of it from each part.
@@ -32,5 +36,9 @@ std::wstring ExpandEnvironmentPath(const std::wstring& path);
 // Returns the file version in `module`'s version resource, such as
 // "160.0.8195.4", empty when it has none.
 std::wstring GetModuleVersion(HMODULE module);
+
+// Runs `function` on a thread of its own. `std::thread` would add about 26 KB
+// to the DLL.
+void StartThread(DWORD(WINAPI* function)(void*));
 
 #endif  // CHROME_PLUS_SRC_UTILS_H_
