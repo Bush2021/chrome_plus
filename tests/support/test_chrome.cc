@@ -135,6 +135,20 @@ bool RemoveAll(const fs::path& path) {
   return false;
 }
 
+// A folder for the installation of `test_name`. Windows can still hold the one
+// of an earlier test with the same name.
+fs::path NewDir(std::wstring_view test_name) {
+  // Many people keep Chrome in a folder with spaces or Chinese characters.
+  const fs::path first = CopyDir() / std::format(L"{} 测试", test_name);
+  fs::path dir = first;
+  std::error_code error;
+  for (int i = 2; fs::status(dir, error).type() != fs::file_type::not_found;
+       ++i) {
+    dir = std::format(L"{} {}", first.wstring(), i);
+  }
+  return dir;
+}
+
 // A hard link costs no time or space. Chrome and Chrome++ never write to
 // these files, so the original stays as it is.
 bool LinkOrCopy(const fs::path& from, const fs::path& to) {
@@ -246,9 +260,7 @@ void TestChrome::RemoveCopy() {
   RemoveAll(CopyDir());
 }
 
-// Many people keep Chrome in a folder with spaces or Chinese characters.
-TestChrome::TestChrome(std::wstring_view test_name)
-    : dir_(CopyDir() / (std::wstring(test_name) + L" 测试")) {}
+TestChrome::TestChrome(std::wstring_view test_name) : dir_(NewDir(test_name)) {}
 
 TestChrome::~TestChrome() {
   KillProcessesIn(dir_);
@@ -290,9 +302,14 @@ void TestChrome::UseShippedIni() const {
 Launched TestChrome::Launch(std::wstring_view args,
                             Client client,
                             WORD show) const {
-  std::wstring command_line =
-      std::format(LR"("{}" --no-first-run --no-default-browser-check)",
-                  (app() / L"chrome.exe").wstring());
+  // A child process exits when the browser doesn't answer it within 15 s
+  // (`ChildThreadImpl::EnsureConnected` in content/child/child_thread_impl.cc).
+  // A CI runner can stall for longer. Chrome then logs "Network service
+  // crashed", and the first page may never load.
+  std::wstring command_line = std::format(
+      LR"("{}" --no-first-run --no-default-browser-check)"
+      LR"( --ipc-connection-timeout=120)",
+      (app() / L"chrome.exe").wstring());
   STARTUPINFOW startup{.cb = sizeof(startup),
                        .dwFlags = STARTF_USESHOWWINDOW,
                        .wShowWindow = show};

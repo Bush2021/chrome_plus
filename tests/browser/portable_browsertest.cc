@@ -106,7 +106,14 @@ std::vector<std::filesystem::path> LoadedModules(DWORD pid,
 // Makes `exe` import the first function of `dll`, as setdll does.
 bool AddImport(const std::filesystem::path& exe, std::string dll) {
   const std::filesystem::path original = exe.wstring() + L".original";
-  std::filesystem::rename(exe, original);
+  // Windows can hold on to the file for a moment after Chrome has left.
+  if (!WaitUntil([&] {
+        std::error_code error;
+        std::filesystem::rename(exe, original, error);
+        return !error;
+      })) {
+    return false;
+  }
   Handle source(::CreateFileW(original.c_str(), GENERIC_READ, FILE_SHARE_READ,
                               nullptr, OPEN_EXISTING, 0, nullptr));
   Handle target(::CreateFileW(exe.c_str(), GENERIC_READ | GENERIC_WRITE, 0,
