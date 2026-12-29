@@ -172,27 +172,27 @@ UiaSession* GetUiaSession() {
   session.init_attempted = true;
 
   if (!session.com_initializer.IsInitialized()) {
-    DebugLog(L"UIA: COM initialization failed");
+    DebugLog("UIA: COM initialization failed");
     return nullptr;
   }
 
   if (FAILED(CoCreateInstance(
           CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
           IID_PPV_ARGS(session.automation.ReleaseAndGetAddressOf())))) {
-    DebugLog(L"UIA: CoCreateInstance(CUIAutomation) failed");
+    DebugLog("UIA: CoCreateInstance(CUIAutomation) failed");
     return nullptr;
   }
 
   if (FAILED(session.automation->get_ControlViewWalker(
           &session.control_view_walker)) ||
       !session.control_view_walker) {
-    DebugLog(L"UIA: get_ControlViewWalker failed");
+    DebugLog("UIA: get_ControlViewWalker failed");
     return nullptr;
   }
 
   if (FAILED(session.automation->get_RawViewWalker(&session.raw_view_walker)) ||
       !session.raw_view_walker) {
-    DebugLog(L"UIA: get_RawViewWalker failed");
+    DebugLog("UIA: get_RawViewWalker failed");
     return nullptr;
   }
 
@@ -202,12 +202,12 @@ UiaSession* GetUiaSession() {
       FAILED(session.automation->CreateTrueCondition(
           true_condition.ReleaseAndGetAddressOf())) ||
       FAILED(session.raw_view_request->put_TreeFilter(true_condition.Get()))) {
-    DebugLog(L"UIA: failed to create raw view cache request");
+    DebugLog("UIA: failed to create raw view cache request");
     return nullptr;
   }
 
   if (!InitializeClassConditions(&session)) {
-    DebugLog(L"UIA: failed to cache class conditions");
+    DebugLog("UIA: failed to cache class conditions");
     return nullptr;
   }
 
@@ -556,7 +556,7 @@ void LogSubtree(IUIAutomationTreeWalker* walker,
                 int depth,
                 int max_depth) {
   constexpr int kMaxChildren = 8;
-  DebugLog(L"UIA:   {}{}", std::wstring(depth * 2, L' '),
+  DebugLog("UIA:   {}{}", std::wstring(depth * 2, L' '),
            DescribeElement(element));
   // The root may be the window itself, which hosts an HWND.
   if (depth >= max_depth ||
@@ -581,7 +581,7 @@ void LogSubtree(IUIAutomationTreeWalker* walker,
     child = std::move(next);
   }
   if (count > kMaxChildren) {
-    DebugLog(L"UIA:   {}+{} more", std::wstring((depth + 1) * 2, L' '),
+    DebugLog("UIA:   {}+{} more", std::wstring((depth + 1) * 2, L' '),
              count - kMaxChildren);
   }
 }
@@ -696,7 +696,7 @@ void LogResolvedTabUi(HWND hwnd,
                    std::wstring(route))) {
     return;
   }
-  DebugLog(L"UIA: window {}: tabs in {} in {}{}", WindowId(hwnd),
+  DebugLog("UIA: window {}: tabs in {} in {}{}", WindowId(hwnd),
            DescribeElement(ui.container.element),
            ui.region ? DescribeElement(ui.region) : region, route);
 }
@@ -717,7 +717,7 @@ void LogMissingTabUi(const UiaSession& session,
   const wchar_t* mode = fullscreen ? L" (fullscreen)" : L"";
   if (region) {
     if (IsNewForLog(L"no container in " + GetClassText(region))) {
-      DebugLog(L"UIA: window {}: no tab container{}:", WindowId(hwnd), mode);
+      DebugLog("UIA: window {}: no tab container{}:", WindowId(hwnd), mode);
       LogSubtree(walker, region, 0, 4);
     }
     return;
@@ -744,17 +744,17 @@ void LogMissingTabUi(const UiaSession& session,
     return;
   }
   if (!browser_view) {
-    DebugLog(L"UIA: window {}: no BrowserView{}:", WindowId(hwnd), mode);
+    DebugLog("UIA: window {}: no BrowserView{}:", WindowId(hwnd), mode);
     LogSubtree(walker, anchor, 0, 4);
     return;
   }
-  DebugLog(L"UIA: window {}: no tab strip region{}:", WindowId(hwnd), mode);
-  DebugLog(L"UIA:   {}", DescribeElement(browser_view));
+  DebugLog("UIA: window {}: no tab strip region{}:", WindowId(hwnd), mode);
+  DebugLog("UIA:   {}", DescribeElement(browser_view));
   for (const auto& view : children) {
     if (GetClassText(view).contains(L"Tab")) {
       LogSubtree(walker, view, 1, 4);
     } else {
-      DebugLog(L"UIA:     {}", DescribeElement(view));
+      DebugLog("UIA:     {}", DescribeElement(view));
     }
   }
 }
@@ -800,8 +800,8 @@ TabUiCache* ResolveTabUi(UiaSession* session, HWND hwnd) {
     } else if (IsDebugLogEnabled() &&
                IsNewForLog(L"find bar hides BrowserView")) {
       DebugLog(
-          L"UIA: window {}: the find bar hides BrowserView, and the "
-          L"top-left corner doesn't lead to it",
+          "UIA: window {}: the find bar hides BrowserView, and the "
+          "top-left corner doesn't lead to it",
           WindowId(hwnd));
     }
   }
@@ -879,7 +879,7 @@ TabUiCache* GetValidatedTabUi(UiaSession* session, HWND hwnd, RECT* gate_rect) {
         return ui;
       }
     }
-    DebugLog(L"UIA: window {}: the tab strip is gone, resolving it again",
+    DebugLog("UIA: window {}: the tab strip is gone, resolving it again",
              WindowId(hwnd));
     // A layout toggled back resolves to an outcome already logged; log it
     // again so the line after this one shows what the strip became.
@@ -1287,7 +1287,7 @@ bool SelectTab(const TabHit& hit) {
   HRESULT hr = hit.element->GetCurrentPattern(UIA_SelectionItemPatternId,
                                               pattern.ReleaseAndGetAddressOf());
   if (FAILED(hr) || !pattern) {
-    DebugLog(L"UIA: tab selection item pattern unavailable");
+    DebugLog("UIA: tab selection item pattern unavailable");
     return false;
   }
 
@@ -1295,7 +1295,7 @@ bool SelectTab(const TabHit& hit) {
   hr = pattern->QueryInterface(
       IID_PPV_ARGS(selection_item.ReleaseAndGetAddressOf()));
   if (FAILED(hr) || !selection_item) {
-    DebugLog(L"UIA: tab selection item QueryInterface failed");
+    DebugLog("UIA: tab selection item QueryInterface failed");
     return false;
   }
 
@@ -1306,7 +1306,7 @@ bool SelectTab(const TabHit& hit) {
 
   hr = selection_item->Select();
   if (FAILED(hr)) {
-    DebugLog(L"UIA: tab Select failed");
+    DebugLog("UIA: tab Select failed");
     return false;
   }
   return true;
@@ -1445,14 +1445,14 @@ bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
 
   const auto selected_tab = FindSelectedTabElement(*session, ui->container);
   if (!selected_tab) {
-    DebugLog(L"UIA: New Tab check: no selected tab");
+    DebugLog("UIA: New Tab check: no selected tab");
     return false;
   }
 
   const auto selected_name =
       GetStringProperty(selected_tab, UIA_NamePropertyId);
   if (!selected_name) {
-    DebugLog(L"UIA: New Tab check: the selected tab has no name");
+    DebugLog("UIA: New Tab check: the selected tab has no name");
     return false;
   }
 
@@ -1469,8 +1469,8 @@ bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
   }
 
   DebugLog(
-      L"UIA: New Tab check: the selected tab's name contains neither "
-      L"'{}' nor a new_tab_disable_name",
+      "UIA: New Tab check: the selected tab's name contains neither "
+      "'{}' nor a new_tab_disable_name",
       std_name ? *std_name : L"(no New Tab button)");
   return false;
 }

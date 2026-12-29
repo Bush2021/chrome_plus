@@ -138,16 +138,16 @@ void InstallInputHooks() {
   keyboard_hook = SetWindowsHookEx(WH_KEYBOARD, KeyboardProc, /*hmod=*/nullptr,
                                    GetCurrentThreadId());
   if (!keyboard_hook) {
-    DebugLog(L"Keyboard hook failed: error {}", ::GetLastError());
+    DebugLog("Keyboard hook failed: error {}", ::GetLastError());
   }
   mouse_hook = SetWindowsHookEx(WH_MOUSE, MouseProc, /*hmod=*/nullptr,
                                 GetCurrentThreadId());
   if (!mouse_hook) {
-    DebugLog(L"Mouse hook failed: error {}", ::GetLastError());
+    DebugLog("Mouse hook failed: error {}", ::GetLastError());
   }
   message_hook = SetWindowsHookEx(WH_GETMESSAGE, GetMessageProc,
                                   /*hmod=*/nullptr, GetCurrentThreadId());
   if (!message_hook) {
-    DebugLog(L"Message hook failed: error {}", ::GetLastError());
+    DebugLog("Message hook failed: error {}", ::GetLastError());
   }
 }

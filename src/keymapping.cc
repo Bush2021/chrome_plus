@@ -202,7 +202,7 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
       if ((HIWORD(lParam) & KF_REPEAT) && !RepeatsWhileHeld(mapping)) {
         return true;
       }
-      DebugLog(L"Key mapping {}={}", mapping.entry->first,
+      DebugLog("Key mapping {}={}", mapping.entry->first,
                mapping.entry->second);
       if (mapping.target_command != 0) {
         ExecuteMappedCommand(mapping);
@@ -234,7 +234,7 @@ void CALLBACK TranslateTimerProc(HWND browser, UINT, UINT_PTR event_id, DWORD) {
   if (in_bubble) {
     PostKey(VK_RIGHT, 0);
   }
-  DebugLog(L"Translate key: {}",
+  DebugLog("Translate key: {}",
            in_bubble ? L"started the translation" : L"no bubble opened");
 }
 
@@ -251,7 +251,7 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return true;
   }
 
-  DebugLog(L"Translate key {}: opened Translate", config.translate_key);
+  DebugLog("Translate key {}: opened Translate", config.translate_key);
   const HWND browser = GetAncestor(GetForegroundWindow(), GA_ROOTOWNER);
   ExecuteCommand(IDC_SHOW_TRANSLATE, browser);
   translate_deadline_ticks = GetTickCount64() + kTranslateWaitMs;
@@ -277,7 +277,7 @@ void InitKeyMapping() {
 
     const std::optional<KeyCombo> source_keys = ParseKeyCombo(source);
     if (!source_keys) {
-      DebugLog(L"Key mapping {}={}: can't read '{}', skipped", source, target,
+      DebugLog("Key mapping {}={}: can't read '{}', skipped", source, target,
                source);
       continue;
     }
@@ -288,14 +288,14 @@ void InitKeyMapping() {
       command_str.remove_prefix(8);
       mapping.target_command = ParseCommand(command_str);
       if (mapping.target_command == 0) {
-        DebugLog(L"Key mapping {}={}: not a command ID, skipped", source,
+        DebugLog("Key mapping {}={}: not a command ID, skipped", source,
                  target);
         continue;
       }
     } else {
       const std::optional<KeyCombo> target_keys = ParseKeyCombo(target);
       if (!target_keys) {
-        DebugLog(L"Key mapping {}={}: can't read '{}', skipped", source, target,
+        DebugLog("Key mapping {}={}: can't read '{}', skipped", source, target,
                  target);
         continue;
       }
@@ -316,7 +316,7 @@ void InitTranslateKey() {
   }
   const std::optional<KeyCombo> keys = ParseKeyCombo(config.translate_key);
   if (!keys) {
-    DebugLog(L"Translate key '{}': can't read it, skipped",
+    DebugLog("Translate key '{}': can't read it, skipped",
              config.translate_key);
     return;
   }

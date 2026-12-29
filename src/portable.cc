@@ -48,8 +48,8 @@ void Portable(LPWSTR param) {
   std::vector<wchar_t> command_line_buffer(command_line.begin(),
                                            command_line.end());
   command_line_buffer.emplace_back(L'\0');
-  DebugLog(L"Launcher command line: {}", param);
-  DebugLog(L"Relaunching as {}", command_line);
+  DebugLog("Launcher command line: {}", param);
+  DebugLog("Relaunching as {}", command_line);
 
   // Windows has no exec, so the browser has to stand in for this process
   // toward whoever started chrome.exe. Automation tools talk to Chrome over
@@ -87,7 +87,7 @@ void Portable(LPWSTR param) {
   if (!::CreateProcessW(path.c_str(), command_line_buffer.data(), nullptr,
                         nullptr, TRUE, 0, nullptr, current_directory.c_str(),
                         &startup_info, &process_info)) {
-    DebugLog(L"Can't relaunch: error {}", GetLastError());
+    DebugLog("Can't relaunch: error {}", GetLastError());
     return;
   }
   ::CloseHandle(process_info.hThread);
@@ -99,8 +99,7 @@ void Portable(LPWSTR param) {
   // creator's working directory, which the browser lets go of too
   // (`SetCwdForBrowserProcess` in chrome/app/chrome_exe_main_win.cc).
   if (!EndWithThisProcess(process_info.hProcess)) {
-    DebugLog(L"Can't tie the browser to the launcher: error {}",
-             GetLastError());
+    DebugLog("Can't tie the browser to the launcher: error {}", GetLastError());
   }
   ::SetCurrentDirectoryW(current_directory.c_str());
   ::WaitForSingleObject(process_info.hProcess, INFINITE);

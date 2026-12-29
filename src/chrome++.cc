@@ -70,9 +70,9 @@ void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms = 0) {
                          &startup_info, &process_info)) {
       ::CloseHandle(process_info.hThread);
       processes.emplace_back(process_info.hProcess);
-      DebugLog(L"Process {}: {}", process_info.dwProcessId, command_line);
+      DebugLog("Process {}: {}", process_info.dwProcessId, command_line);
     } else {
-      DebugLog(L"Can't run {}: error {}", command_line, ::GetLastError());
+      DebugLog("Can't run {}: error {}", command_line, ::GetLastError());
     }
   }
   if (!processes.empty()) {
@@ -84,7 +84,7 @@ void LaunchCommands(const std::wstring& get_commands, DWORD wait_ms = 0) {
     // the wait with `STILL_ACTIVE` (259).
     DWORD exit_code = 0;
     if (wait_ms > 0 && ::GetExitCodeProcess(process, &exit_code)) {
-      DebugLog(L"Process {} exit code: {}", ::GetProcessId(process), exit_code);
+      DebugLog("Process {} exit code: {}", ::GetProcessId(process), exit_code);
     }
     ::CloseHandle(process);
   }
