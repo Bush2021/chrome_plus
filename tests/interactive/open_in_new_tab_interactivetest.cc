@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <optional>
 #include <string>
@@ -200,6 +201,39 @@ TEST_F(AddressBarTest, OpensInANewTabWithVerticalTabs) {
   EXPECT_TRUE(PagesBecome({"One", "Typed"}));
 }
 
+// Chrome++ remembers where the address bar is.
+TEST_F(AddressBarTest, OpensInANewTabAfterTheLayoutChanges) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  const auto open = [&](std::wstring_view title) {
+    TypeAddress(std::format(L"data:text/html,<title>{0}</title>{0}", title));
+    Press(VK_RETURN);
+  };
+  open(L"Two");
+  ASSERT_TRUE(PagesBecome({"One", "Two"}));
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  open(L"Three");
+  ASSERT_TRUE(PagesBecome({"One", "Three", "Two"}));
+  Press(VK_F11);
+  std::this_thread::sleep_for(2s);
+  Press(VK_F11);
+  std::this_thread::sleep_for(2s);
+  open(L"Four");
+  EXPECT_TRUE(PagesBecome({"Four", "One", "Three", "Two"}));
+}
+
+TEST_F(AddressBarTest, EnterInThePageStaysThereAfterTheAddressBar) {
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
+  TypeAddress(Page(L"Keys",
+                   L"<script>addEventListener('keydown', e => "
+                   L"document.title = e.key + e.altKey)</script>"));
+  Press(VK_RETURN);
+  ASSERT_TRUE(PagesBecome({"Keys", "One"}));
+  Click(PagePoint());
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Enterfalse", "One"}));
+}
+
 // Regression: #236
 TEST_F(AddressBarTest, OpensAnArrowSelectedSuggestionInANewTab) {
   Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
@@ -323,6 +357,32 @@ TEST_F(BookmarksTest, OpensInANewTabInASecondWindow) {
   EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(second).size() == 2; }));
   EXPECT_TRUE(
       WaitUntil([&] { return std::ranges::contains(Pages(), "Marked"); }));
+}
+
+// Chrome++ remembers what is above the page.
+TEST_F(BookmarksTest, OpensInANewTabAfterTheLayoutChanges) {
+  Start(kNewTab, {L"One"});
+  const auto open = [&](std::wstring_view name) {
+    const std::optional<RECT> mark = WaitFor(UIA_ButtonControlTypeId, name);
+    ASSERT_TRUE(mark);
+    Click(Center(*mark));
+  };
+  // Before the bookmark bar is there.
+  Click(PagePoint());
+  ASSERT_TRUE(ShowBookmark());
+  open(L"Mark");
+  ASSERT_TRUE(PagesBecome({"Marked", "One"}));
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  open(L"Spot");
+  ASSERT_TRUE(PagesBecome({"Marked", "One", "Spotted"}));
+  Press(VK_F11);
+  std::this_thread::sleep_for(2s);
+  Click(PagePoint());
+  Press(VK_F11);
+  std::this_thread::sleep_for(2s);
+  open(L"Mark");
+  EXPECT_TRUE(PagesBecome({"Marked", "Marked", "One", "Spotted"}));
 }
 
 // Regression: #162

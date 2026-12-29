@@ -184,6 +184,26 @@ TEST_F(TabsTest, WheelSwitchesTabsBehindAnotherWindow) {
   }));
   Wheel(tab, 1);
   EXPECT_TRUE(SelectedBecomes(L"Two"));
+
+  // Chrome++ remembers where the tabs of each window are.
+  const auto selected_in_second = [&] {
+    const std::vector<Tab> tabs = ui_.Tabs(second);
+    return std::ranges::find_if(tabs, &Tab::selected) - tabs.begin();
+  };
+  Press({VK_CONTROL}, 'T');
+  ASSERT_TRUE(WaitUntil([&] { return ui_.Tabs(second).size() == 2; }));
+  std::this_thread::sleep_for(1s);
+  const POINT other_tab = Center(ui_.Tabs(second).front().rect);
+  Wheel(other_tab, 1);
+  EXPECT_TRUE(WaitUntil([&] { return selected_in_second() == 0; }));
+  Wheel(tab, 1);
+  EXPECT_TRUE(SelectedBecomes(L"One"));
+  Wheel(other_tab, -1);
+  EXPECT_TRUE(WaitUntil([&] { return selected_in_second() == 1; }));
+  ::PostMessageW(second, WM_CLOSE, 0, 0);
+  ASSERT_TRUE(WaitUntil([&] { return !::IsWindow(second); }));
+  Wheel(tab, -1);
+  EXPECT_TRUE(SelectedBecomes(L"Two"));
 }
 
 // Regression: #108
