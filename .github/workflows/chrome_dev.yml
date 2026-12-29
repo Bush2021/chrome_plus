@@ -11,6 +11,20 @@ on:
 
 jobs:
   test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: default
+            switches: ''
+          # What Chromium's own tests turn on, in
+          # testing/variations/fieldtrial_testing_config.json, and Chrome not
+          # yet: the unified tab strip and the toolbar that is a page.
+          - name: new_ui
+            switches: >-
+              --enable-features=TabStripUnification,IPH_TabScrollButtonFeature,InitialWebUI,WebUIReloadButton,WebUIBackForwardButton,WebUIHomeButton,WebUISplitTabsButton,WebUILocationBar
+
+    name: ${{ matrix.name }}
     runs-on: windows-2025
     timeout-minutes: 45
 
@@ -33,12 +47,13 @@ jobs:
           CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome Dev\Application
           CHROME_PLUS_INTERACTIVE: '1'
           CHROME_PLUS_TEST_ARTIFACTS: ${{ runner.temp }}\test-artifacts
+          CHROME_PLUS_TEST_SWITCHES: ${{ matrix.switches }}
         run: .\build.cmd x64 release test
 
       - name: Upload Test Artifacts
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: test-artifacts
+          name: test-artifacts-${{ matrix.name }}
           path: ${{ runner.temp }}\test-artifacts
           if-no-files-found: ignore
