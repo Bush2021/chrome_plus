@@ -89,7 +89,7 @@ LSTATUS APIENTRY MyRegQueryValueExW(HKEY hKey,
   }
   if (lpValueName && EqualsIgnoreCase(lpValueName, L"pv")) {
     std::wstring version;
-    if (config.managed_updates) {
+    if (GetConfig().managed_updates) {
       version = StagedChromeVersion().value_or(L"");
     }
     if (version.empty()) {
@@ -131,7 +131,7 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
   const bool clients_key =
       phkResult && lpSubKey &&
       ContainsIgnoreCase(lpSubKey, L"Google\\Update\\Clients\\");
-  if (config.managed_updates && clients_key && hKey == HKEY_CURRENT_USER &&
+  if (GetConfig().managed_updates && clients_key && hKey == HKEY_CURRENT_USER &&
       std::wstring_view(lpSubKey).ends_with(L"\\Commands\\cmd") &&
       StagedChromeVersion()) {
     const LSTATUS result = RawRegOpenKeyExW(HKEY_CURRENT_USER, L"Software", 0,
@@ -166,7 +166,8 @@ LSTATUS APIENTRY MyRegCloseKey(HKEY hKey) {
 }  // namespace
 
 void UpgradeNotification() {
-  if (!config.managed_updates && !config.suppress_false_upgrade_notification) {
+  if (!GetConfig().managed_updates &&
+      !GetConfig().suppress_false_upgrade_notification) {
     return;
   }
 

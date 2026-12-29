@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <algorithm>
 #include <optional>
 #include <string>
 #include <vector>
@@ -10,17 +9,14 @@
 #include "ini.h"
 #include "utils.h"
 
-// `GetPrivateProfileString` drops a quotation mark from each end of the value,
-// also when they belong to two switches, so take the value as it is written.
-std::wstring Config::ReadCommandLine() {
-  const auto entries = GetIniSection(L"general");
-  const auto entry = std::ranges::find_if(entries, [](const auto& candidate) {
-    return ::_wcsicmp(candidate.first.c_str(), L"command_line") == 0;
-  });
-  if (entry == entries.end()) {
+// `GetString` drops a quotation mark from each end of the value, also when they
+// belong to two switches, so take the value as it is written.
+std::wstring Config::ReadCommandLine() const {
+  const std::wstring* const entry = general_.Find(L"command_line");
+  if (!entry) {
     return {};
   }
-  std::wstring value = entry->second;
+  std::wstring value = *entry;
   // One pair around everything can hold several switches, whose values can have
   // quotation marks of their own.
   if (value.size() > 1 && value.front() == L'"' && value.back() == L'"') {
@@ -32,9 +28,9 @@ std::wstring Config::ReadCommandLine() {
   return value;
 }
 
-std::optional<std::wstring> Config::ReadDir(const wchar_t* key,
-                                            const wchar_t* default_name) {
-  const std::wstring dir = GetIniString(L"general", key);
+std::optional<std::wstring> Config::ReadDir(std::wstring_view key,
+                                            const wchar_t* default_name) const {
+  const std::wstring dir = general_.GetString(key);
   if (dir == L"none") {
     return std::nullopt;
   }
@@ -46,23 +42,25 @@ std::optional<std::wstring> Config::ReadDir(const wchar_t* key,
   return GetAbsolutePath(expanded);
 }
 
-int Config::ReadHoverTabDelay() {
+int Config::ReadHoverTabDelay() const {
   constexpr int kDefaultDelayMs = 400;
   constexpr int kMaxDelayMs = 5000;
-  const int delay = GetIniInt(L"tabs", L"hover_tab_delay", kDefaultDelayMs);
+  const int delay = tabs_.GetInt(L"hover_tab_delay", kDefaultDelayMs);
   return delay < 0 || delay > kMaxDelayMs ? kDefaultDelayMs : delay;
 }
 
-std::vector<std::wstring> Config::ReadNewTabNames() {
-  return StringSplit(GetIniString(L"tabs", L"new_tab_disable_name"), L',',
-                     L"\"");
+std::vector<std::wstring> Config::ReadNewTabNames() const {
+  return StringSplit(tabs_.GetString(L"new_tab_disable_name"), L',', L"\"");
 }
 
 std::vector<IniEntry> Config::ReadKeyMappings() {
-  std::vector<IniEntry> mappings = GetIniSection(L"keymapping");
+  std::vector<IniEntry> mappings = IniSection(L"keymapping").entries();
   std::erase_if(mappings,
                 [](const IniEntry& mapping) { return mapping.second.empty(); });
   return mappings;
 }
 
-const Config config;
+const Config& GetConfig() {
+  static const Config& config = *new Config;
+  return config;
+}

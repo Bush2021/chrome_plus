@@ -2,22 +2,39 @@
 #define CHROME_PLUS_SRC_INI_H_
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
 const std::wstring& GetIniPath();
-
-// Each returns the default when chrome++.ini doesn't have `key`.
-std::wstring GetIniString(const wchar_t* section,
-                          const wchar_t* key,
-                          const wchar_t* default_value = L"");
-int GetIniInt(const wchar_t* section, const wchar_t* key, int default_value);
-bool GetIniBool(const wchar_t* section, const wchar_t* key, bool default_value);
-
 // Returns the lines of `section` as they are written.
-std::vector<std::wstring> GetIniLines(const wchar_t* section);
+std::vector<std::wstring> GetIniLines(const wchar_t* section,
+                                      const std::wstring& path = GetIniPath());
+
 using IniEntry = std::pair<std::wstring, std::wstring>;
-// Returns the keys and values of `section` in order, quotation marks included.
-std::vector<IniEntry> GetIniSection(const wchar_t* section);
+
+// One section of chrome++.ini. Windows opens and reads the whole file for each
+// value that it is asked for, so this reads the section once.
+class IniSection {
+ public:
+  explicit IniSection(const wchar_t* name,
+                      const std::wstring& path = GetIniPath());
+
+  // The keys and values in order, quotation marks included.
+  const std::vector<IniEntry>& entries() const { return entries_; }
+
+  // Returns the value of the first `key`, in any case, as it is written, or
+  // null when there is none.
+  const std::wstring* Find(std::wstring_view key) const;
+
+  // These read a value as `GetPrivateProfileString` and `GetPrivateProfileInt`
+  // do. Each returns the default when the section doesn't have `key`.
+  std::wstring GetString(std::wstring_view key) const;
+  int GetInt(std::wstring_view key, int default_value) const;
+  bool GetBool(std::wstring_view key, bool default_value) const;
+
+ private:
+  std::vector<IniEntry> entries_;
+};
 
 #endif  // CHROME_PLUS_SRC_INI_H_
