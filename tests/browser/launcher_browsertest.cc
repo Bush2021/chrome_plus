@@ -23,6 +23,15 @@ constexpr std::string_view kProduct = R"("product":"Chrome/)";
 
 using LauncherTest = ChromeTest;
 
+// Whether a program holds Ctrl+Alt+Shift+F11.
+bool IsHotkeyTaken() {
+  if (::RegisterHotKey(nullptr, 1, MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_F11)) {
+    ::UnregisterHotKey(nullptr, 1);
+    return false;
+  }
+  return true;
+}
+
 // Regression: #130
 TEST_F(LauncherTest, LeavesAtOnceWhenAPersonStartsChrome) {
   const Launched launcher = chrome_->Launch(L"about:blank");
@@ -200,6 +209,27 @@ TEST_F(LauncherTest, RelaunchedBrowserOutlivesTheLauncher) {
   Handle browser(::OpenProcess(SYNCHRONIZE, FALSE, *relaunched));
   ASSERT_TRUE(browser.get());
   EXPECT_EQ(::WaitForSingleObject(browser.get(), 0), WAIT_TIMEOUT);
+}
+
+// The old browser still holds the boss key while its exit commands run.
+TEST_F(LauncherTest, RelaunchedBrowserTakesTheBossKey) {
+  chrome_->WriteIni(
+      L"boss_key=Ctrl+Alt+Shift+F11\r\n"
+      L"launch_on_exit=ping -n 3 127.0.0.1>NUL\r\n");
+  const Launched launcher = chrome_->Launch(
+      L"--remote-debugging-port=0 about:blank", Client::kStderr);
+  DevToolsSocket devtools;
+  ASSERT_TRUE(
+      devtools.Connect(ReadDevToolsUrl(launcher.from_chrome.get(), kTimeout)));
+  const std::optional<ChromeProcess> first = WaitForBrowser();
+  ASSERT_TRUE(first);
+  ASSERT_TRUE(WaitUntil(IsHotkeyTaken));
+  devtools.Call("Target.createTarget", R"({"url":"chrome://restart"})");
+  ASSERT_TRUE(WaitUntil([&] {
+    const std::vector<ChromeProcess> browsers = chrome_->Browsers();
+    return browsers.size() == 1 && browsers.front().pid != first->pid;
+  }));
+  EXPECT_TRUE(WaitUntil(IsHotkeyTaken));
 }
 
 }  // namespace
