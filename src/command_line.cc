@@ -2,8 +2,6 @@
 
 #include <windows.h>
 
-#include <shellapi.h>
-
 #include <optional>
 #include <ranges>
 #include <string>
@@ -69,33 +67,6 @@ std::pair<std::wstring, std::wstring> SplitSingleArgumentSwitch(
   return {std::move(prefix), std::move(suffix)};
 }
 
-// Parse command line string into argument vector, skipping the executable name.
-std::vector<std::wstring> ParseCommandLineArgs(const std::wstring& command_line,
-                                               size_t reserve_extra = 15) {
-  std::vector<std::wstring> args;
-  if (command_line.empty()) {
-    args.reserve(reserve_extra);
-    return args;
-  }
-
-  int argc = 0;
-  LPWSTR* argv = CommandLineToArgvW(command_line.c_str(), &argc);
-  if (!argv) {
-    args.reserve(reserve_extra);
-    return args;
-  }
-
-  const size_t original_arg_count =
-      argc > 0 ? static_cast<size_t>(argc - 1) : 0;
-  args.reserve(original_arg_count + reserve_extra);
-  for (int i = 1; i < argc; ++i) {
-    args.emplace_back(argv[i]);
-  }
-  LocalFree(argv);
-
-  return args;
-}
-
 std::wstring JoinWithSpaces(const std::vector<std::wstring>& parts) {
   return parts | std::views::join_with(L' ') | std::ranges::to<std::wstring>();
 }
@@ -130,7 +101,7 @@ std::vector<std::wstring> ParseConfiguredArgs(std::wstring_view args) {
     std::wstring arg(args.substr(start, end - start));
     TrimTrailingWhitespace(arg);
     if (arg.contains(L'"')) {
-      arg = JoinWithSpaces(ParseCommandLineArgs(L"chrome.exe " + arg));
+      arg = JoinWithSpaces(ParseArguments(L"chrome.exe " + arg));
     }
     result.push_back(std::move(arg));
     start = end == args.size() ? std::wstring_view::npos : end + 1;
@@ -230,6 +201,64 @@ std::wstring ReassembleCommandLine(const std::vector<std::wstring>& args,
 
 }  // namespace
 
+std::vector<std::wstring> ParseArguments(std::wstring_view command_line) {
+  std::vector<std::wstring> args;
+  const auto is_space = [command_line](size_t pos) {
+    return command_line[pos] == L' ' || command_line[pos] == L'\t';
+  };
+  const size_t size = command_line.size();
+  size_t i = 0;
+  // The program ends at the next quotation mark or space, whatever is before
+  // it.
+  if (size > 0 && command_line[0] == L'"') {
+    i = command_line.find(L'"', 1);
+    i = i == std::wstring_view::npos ? size : i + 1;
+  } else {
+    while (i < size && !is_space(i)) {
+      ++i;
+    }
+  }
+
+  while (true) {
+    while (i < size && is_space(i)) {
+      ++i;
+    }
+    if (i == size) {
+      return args;
+    }
+    std::wstring arg;
+    size_t backslashes = 0;
+    // Of the marks around the text and in a row. The third of a row is text.
+    int marks = 0;
+    while (i < size && (marks > 0 || !is_space(i))) {
+      const wchar_t c = command_line[i++];
+      if (c != L'"') {
+        backslashes = c == L'\\' ? backslashes + 1 : 0;
+        arg += c;
+        continue;
+      }
+      arg.resize(arg.size() - (backslashes + 1) / 2);
+      if (backslashes % 2 != 0) {
+        arg += c;
+      } else {
+        ++marks;
+      }
+      backslashes = 0;
+      while (i < size && command_line[i] == L'"') {
+        ++i;
+        if (++marks == 3) {
+          arg += c;
+          marks = 0;
+        }
+      }
+      if (marks == 2) {
+        marks = 0;
+      }
+    }
+    args.push_back(std::move(arg));
+  }
+}
+
 // https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-commandlinetoargvw
 std::wstring QuoteArgument(const std::wstring& arg) {
   if (arg.find_first_of(L" \t\"") == std::wstring::npos) {
@@ -268,7 +297,7 @@ std::wstring GetBrowserArgs(const wchar_t* command_line,
   // verbatim at the end. Fix
   // https://github.com/Bush2021/chrome_plus/issues/181.
   auto [prefix, suffix] = SplitSingleArgumentSwitch(command_line);
-  auto args = ParseCommandLineArgs(prefix);
+  auto args = ParseArguments(prefix);
   auto [main_args, trailing_args] = SeparateSentinelArgs(std::move(args));
 
   auto parsed_config_args = ParseConfiguredArgs(configured_args);
@@ -290,7 +319,7 @@ std::optional<std::wstring> GetSwitchValue(const wchar_t* command_line,
                                            std::wstring_view name) {
   auto [prefix, suffix] = SplitSingleArgumentSwitch(command_line);
   auto [main_args, trailing_args] =
-      SeparateSentinelArgs(ParseCommandLineArgs(prefix));
+      SeparateSentinelArgs(ParseArguments(prefix));
   for (const std::wstring_view arg : main_args) {
     if (arg == name) {
       return L"";
