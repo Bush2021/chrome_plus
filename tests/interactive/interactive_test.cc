@@ -37,6 +37,16 @@ std::optional<POINT> UncoveredPagePoint(HWND window) {
   return std::nullopt;
 }
 
+// Switches for every Chrome that the tests start, to try a feature that Chrome
+// hasn't turned on yet.
+std::wstring ExtraSwitches() {
+  std::wstring value(32767, L'\0');
+  value.resize(::GetEnvironmentVariableW(L"CHROME_PLUS_TEST_SWITCHES",
+                                         value.data(),
+                                         static_cast<DWORD>(value.size())));
+  return value;
+}
+
 }  // namespace
 
 std::string Narrow(std::wstring_view text) {
@@ -128,8 +138,8 @@ void InteractiveTest::StartWithUrls(std::wstring_view ini,
   chrome_->WriteIni(ini);
   launcher_ = chrome_->Launch(
       // Maximized, the window fits the screen at any scale.
-      std::format(L"--remote-debugging-pipe --start-maximized {} {}", switches,
-                  urls.front()),
+      std::format(L"--remote-debugging-pipe --start-maximized {} {} {}",
+                  ExtraSwitches(), switches, urls.front()),
       Client::kCrtPipes);
   devtools_.emplace(launcher_.to_chrome.get(), launcher_.from_chrome.get());
   ASSERT_FALSE(devtools_->Call("Browser.getVersion").empty());
