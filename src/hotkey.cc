@@ -204,6 +204,25 @@ void HideAndShow() {
   is_hide = !is_hide;
 }
 
+// RegisterHotKey fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) while
+// another program holds the combination. After Chrome relaunches itself, that
+// program is the old browser, for as long as its exit commands run, so this
+// tries for longer than they may take.
+bool RegisterBossKey(const KeyCombo& combo) {
+  constexpr DWORD kRetryMs = 100;
+  constexpr int kMaxRetries = 100;
+  for (int retries = 0;; ++retries) {
+    if (RegisterHotKey(nullptr, 0, combo.modifiers | MOD_NOREPEAT, combo.vk)) {
+      return true;
+    }
+    if (GetLastError() != ERROR_HOTKEY_ALREADY_REGISTERED ||
+        retries == kMaxRetries) {
+      return false;
+    }
+    Sleep(kRetryMs);
+  }
+}
+
 DWORD WINAPI ListenForBossKey(void*) {
   const std::wstring& keys = GetConfig().boss_key;
   const std::optional<KeyCombo> combo = ParseKeyCombo(keys);
@@ -215,9 +234,7 @@ DWORD WINAPI ListenForBossKey(void*) {
   // A process that hands its command line to the running browser would
   // fail here against that browser's registration.
   WaitForOwnedUserDataDirId();
-  // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
-  // program holds the combination.
-  if (!RegisterHotKey(nullptr, 0, combo->modifiers | MOD_NOREPEAT, combo->vk)) {
+  if (!RegisterBossKey(*combo)) {
     DebugLog("Boss key '{}': can't register it, error {}", keys,
              GetLastError());
     return 0;
