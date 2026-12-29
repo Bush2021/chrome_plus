@@ -116,7 +116,7 @@ HANDLE WINAPI MyCreateFileMappingW(HANDLE file,
   const HANDLE mapping = MapWithRoom(file, original);
   if (!mapping) {
     // Also an empty pak: a language with grammatical genders has three.
-    DebugLog(L"About page: no license text in this locale pak");
+    DebugLog("About page: no license text in this locale pak");
     return original;
   }
   is_done = true;
@@ -135,7 +135,7 @@ BOOL WINAPI MyGetFileSizeEx(HANDLE file, PLARGE_INTEGER size) {
     std::memcpy(pak.view, pak.patched.data(), pak.patched.size());
     UnmapViewOfFile(pak.view);
     size->QuadPart = static_cast<LONGLONG>(pak.patched.size());
-    DebugLog(L"About page: added Chrome++ Next to the license text");
+    DebugLog("About page: added Chrome++ Next to the license text");
   }
   return TRUE;
 }

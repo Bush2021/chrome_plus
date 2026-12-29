@@ -67,8 +67,7 @@ void CALLBACK TimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
 
   if (GetForegroundWindow() != hwnd) {
     if (IsDebugLogEnabled() && IsOnTabBar(pt)) {
-      DebugLog(L"Hover at {}: the window isn't in the foreground",
-               PointText(pt));
+      DebugLog("Hover at {}: the window isn't in the foreground", pt);
     }
     return;
   }
@@ -79,7 +78,7 @@ void CALLBACK TimerProc(HWND hwnd, UINT, UINT_PTR event_id, DWORD) {
   }
 
   if (SelectTab(*hit)) {
-    DebugLog(L"Hover at {}: switched to the tab", PointText(pt));
+    DebugLog("Hover at {}: switched to the tab", pt);
   }
 }
 

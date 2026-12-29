@@ -24,8 +24,11 @@ bool IsDebugLogEnabled() {
 #endif
 }
 
-void WriteDebugLog(std::wstring_view fmt,
+void WriteDebugLog(std::string_view fmt,
                    std::initializer_list<DebugLogArg> args) {
+  if (!IsDebugLogEnabled()) {
+    return;
+  }
   // The launcher is the chrome.exe that relaunches itself with `--portable`.
   static const std::wstring process = [] {
     const LPWSTR command_line = ::GetCommandLineW();
@@ -49,17 +52,17 @@ void WriteDebugLog(std::wstring_view fmt,
 
   auto arg = args.begin();
   for (size_t i = 0; i < fmt.size(); ++i) {
-    const wchar_t c = fmt[i];
-    if ((c == L'{' || c == L'}') && i + 1 < fmt.size() && fmt[i + 1] == c) {
+    const char c = fmt[i];
+    if ((c == '{' || c == '}') && i + 1 < fmt.size() && fmt[i + 1] == c) {
       line += c;
       ++i;
-    } else if (c == L'{') {
-      i = fmt.find(L'}', i);
-      if (i == std::wstring_view::npos) {
+    } else if (c == '{') {
+      i = fmt.find('}', i);
+      if (i == std::string_view::npos) {
         break;
       }
       if (arg != args.end()) {
-        line += (arg++)->text();
+        (arg++)->AppendTo(line);
       }
     } else {
       line += c;
@@ -91,26 +94,33 @@ void WriteDebugLog(std::wstring_view fmt,
   ::CloseHandle(file);
 }
 
-std::wstring_view DebugLogArg::FormatInteger(unsigned long long magnitude,
-                                             bool negative) {
-  wchar_t* const end = std::end(digits_);
-  wchar_t* begin = end;
-  do {
-    *--begin = static_cast<wchar_t>(L'0' + magnitude % 10);
-    magnitude /= 10;
-  } while (magnitude);
-  if (negative) {
-    *--begin = L'-';
+void DebugLogArg::AppendTo(std::wstring& line) const {
+  switch (kind_) {
+    case Kind::kText:
+      line.append(static_cast<const wchar_t*>(data_),
+                  static_cast<size_t>(number_));
+      break;
+    case Kind::kNumber:
+      line += std::to_wstring(number_);
+      break;
+    case Kind::kPoint:
+      line += PointText(*static_cast<const POINT*>(data_));
+      break;
   }
-  return {begin, end};
 }
 
-std::wstring PointText(POINT pt) {
-  return std::to_wstring(pt.x) + L"," + std::to_wstring(pt.y);
+std::wstring PointText(const POINT& point) {
+  std::wstring text = std::to_wstring(point.x);
+  text += L',';
+  text += std::to_wstring(point.y);
+  return text;
 }
 
 std::wstring RectText(const RECT& rect) {
-  return L"(" + std::to_wstring(rect.left) + L"," + std::to_wstring(rect.top) +
-         L"," + std::to_wstring(rect.right) + L"," +
-         std::to_wstring(rect.bottom) + L")";
+  std::wstring text = L"(";
+  text += PointText({rect.left, rect.top});
+  text += L',';
+  text += PointText({rect.right, rect.bottom});
+  text += L')';
+  return text;
 }

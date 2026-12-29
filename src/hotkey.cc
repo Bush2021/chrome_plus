@@ -180,9 +180,9 @@ void HideAndShow() {
     muted_sessions.clear();
     EnumWindows(SearchChromeWindow, 0);
     MuteProcess(chrome_pids, true, true);
-    DebugLog(L"Boss key: hid {} windows", hwnd_list.size());
+    DebugLog("Boss key: hid {} windows", hwnd_list.size());
   } else {
-    DebugLog(L"Boss key: showing {} windows", hwnd_list.size());
+    DebugLog("Boss key: showing {} windows", hwnd_list.size());
     for (auto r_iter = hwnd_list.rbegin(); r_iter != hwnd_list.rend();
          ++r_iter) {
       // Such as a picture-in-picture video.
@@ -208,7 +208,7 @@ DWORD WINAPI ListenForBossKey(void*) {
   const std::wstring& keys = config.boss_key;
   const std::optional<KeyCombo> combo = ParseKeyCombo(keys);
   if (!combo) {
-    DebugLog(L"Boss key '{}': can't read it, skipped", keys);
+    DebugLog("Boss key '{}': can't read it, skipped", keys);
     return 0;
   }
 
@@ -218,7 +218,7 @@ DWORD WINAPI ListenForBossKey(void*) {
   // Fails with ERROR_HOTKEY_ALREADY_REGISTERED (1409) when another
   // program holds the combination.
   if (!RegisterHotKey(nullptr, 0, combo->modifiers | MOD_NOREPEAT, combo->vk)) {
-    DebugLog(L"Boss key '{}': can't register it, error {}", keys,
+    DebugLog("Boss key '{}': can't register it, error {}", keys,
              GetLastError());
     return 0;
   }

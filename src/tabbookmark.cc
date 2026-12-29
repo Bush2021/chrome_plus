@@ -83,8 +83,7 @@ bool ReplaceIfLast(const TabClose& close, std::wstring_view gesture, POINT pt) {
     return false;
   }
   ReplaceLastTab(WindowFromPoint(pt));
-  DebugLog(L"{} at {}: replaced the last tab with a new one", gesture,
-           PointText(pt));
+  DebugLog("{} at {}: replaced the last tab with a new one", gesture, pt);
   return true;
 }
 
@@ -99,8 +98,8 @@ void LogPassedGesture(std::wstring_view gesture,
   }
   const std::wstring under = DescribeElementAt(pt);
   if (!under.empty()) {
-    DebugLog(L"{} at {}: {}, passed to Chrome. Under the cursor: {}", gesture,
-             PointText(pt), reason, under);
+    DebugLog("{} at {}: {}, passed to Chrome. Under the cursor: {}", gesture,
+             pt, reason, under);
   }
 }
 
@@ -112,8 +111,8 @@ void LogPassedBookmark(POINT pt, std::wstring_view reason) {
   }
   const std::wstring under = DescribeElementAt(pt);
   if (under.contains(L"Bookmark") || under.contains(L"MenuItemView")) {
-    DebugLog(L"Bookmark at {}: {}, passed to Chrome. Under the cursor: {}",
-             PointText(pt), reason, under);
+    DebugLog("Bookmark at {}: {}, passed to Chrome. Under the cursor: {}", pt,
+             reason, under);
   }
 }
 
@@ -121,7 +120,7 @@ void LogPassedBookmark(POINT pt, std::wstring_view reason) {
 // One that belonged to the next gesture would show up as a click Chrome
 // ignored, so each is logged.
 bool Swallow(std::wstring_view message, POINT pt, std::wstring_view after) {
-  DebugLog(L"{} at {}: swallowed after {}", message, PointText(pt), after);
+  DebugLog("{} at {}: swallowed after {}", message, pt, after);
   return true;
 }
 
@@ -185,8 +184,7 @@ bool HandleMouseWheel(LPARAM lParam, const MOUSEHOOKSTRUCT* pmouse) {
     const std::wstring_view direction = notches > 0 ? L"previous" : L"next";
     if (notches != 0 && IsDebugLogEnabled() &&
         IsNewWheelOutcome(std::wstring(where) + std::wstring(direction))) {
-      DebugLog(L"Wheel at {} {}: {} tab", PointText(pmouse->pt), where,
-               direction);
+      DebugLog("Wheel at {} {}: {} tab", pmouse->pt, where, direction);
     }
     return true;
   };
@@ -232,12 +230,12 @@ bool HandleDoubleClick(const Press& press) {
   const TabClose close = CloseAt(pt, press.tab);
   if (config.keep_last_tab && close.tab != press.tab) {
     // The command below would close the tab that Chrome selected instead.
-    DebugLog(L"Double-click at {}: the tab is closing already", PointText(pt));
+    DebugLog("Double-click at {}: the tab is closing already", pt);
     return true;
   }
   if (!ReplaceIfLast(close, L"Double-click", pt)) {
     ExecuteCommand(IDC_CLOSE_TAB, WindowFromPoint(pt));
-    DebugLog(L"Double-click at {}: closed the tab", PointText(pt));
+    DebugLog("Double-click at {}: closed the tab", pt);
   }
   return true;
 }
@@ -267,8 +265,7 @@ bool HandleRightClick(const Press& press, HWND hwnd, POINT pt) {
   if (!ReplaceIfLast(CloseAt(pt, hit->id), L"Right-click", pt)) {
     PostMouse(hwnd, WM_MBUTTONDOWN, MK_MBUTTON, pt);
     PostMouse(hwnd, WM_MBUTTONUP, 0, pt);
-    DebugLog(L"Right-click at {}: sent a middle click to close the tab",
-             PointText(pt));
+    DebugLog("Right-click at {}: sent a middle click to close the tab", pt);
   }
   return true;
 }
@@ -295,7 +292,7 @@ bool HandleMiddleClick(const Press& press, POINT pt) {
   if (ReplaceIfLast(close, L"Middle click", pt)) {
     return true;
   }
-  DebugLog(L"Middle click at {}: {} tabs, passed to Chrome", PointText(pt),
+  DebugLog("Middle click at {}: {} tabs, passed to Chrome", pt,
            close.open_tabs);
   return false;
 }
@@ -313,7 +310,7 @@ bool HandleCloseButton(const Press& press, POINT pt) {
   if (ReplaceIfLast(close, L"Close button", pt)) {
     return true;
   }
-  DebugLog(L"Close button at {}: {} tabs, passed to Chrome", PointText(pt),
+  DebugLog("Close button at {}: {} tabs, passed to Chrome", pt,
            close.open_tabs);
   return false;
 }
@@ -343,8 +340,7 @@ bool HandleBookmark(POINT pt) {
 
   if (config.new_tab_disable &&
       IsOnNewTab(GetForegroundWindow(), config.new_tab_disable_name)) {
-    DebugLog(L"Bookmark at {}: on the New Tab page, passed to Chrome",
-             PointText(pt));
+    DebugLog("Bookmark at {}: on the New Tab page, passed to Chrome", pt);
     return false;
   }
 
@@ -353,7 +349,7 @@ bool HandleBookmark(POINT pt) {
   // ui/base/window_open_disposition_utils.cc).
   const bool in_front = mode == 1;
   HoldKeysForMouse(in_front ? MK_CONTROL | MK_SHIFT : MK_CONTROL);
-  DebugLog(L"Bookmark at {}: made it a {}click", PointText(pt),
+  DebugLog("Bookmark at {}: made it a {}click", pt,
            in_front ? L"Ctrl+Shift+" : L"Ctrl+");
   return true;
 }
@@ -485,7 +481,7 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
   // visible tab UI. Do not apply keep-last-tab; let Chrome handle the close
   // normally.
   if (!tabs || tabs->count == 0) {
-    DebugLog(L"{}: no tab strip in the window, passed to Chrome", key);
+    DebugLog("{}: no tab strip in the window, passed to Chrome", key);
     return false;
   }
 
@@ -498,12 +494,12 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
 
   NoteClosingTab(tabs->selected);
   if (tabs->count > 1) {
-    DebugLog(L"{}: {} tabs, passed to Chrome", key, tabs->count);
+    DebugLog("{}: {} tabs, passed to Chrome", key, tabs->count);
     return false;
   }
 
   ReplaceLastTab(hwnd);
-  DebugLog(L"{}: replaced the last tab with a new one", key);
+  DebugLog("{}: replaced the last tab with a new one", key);
   return true;
 }
 
@@ -516,7 +512,7 @@ bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
   }
 
   if (!IsOmniboxFocused()) {
-    DebugLog(L"Enter: not in the address bar, passed to Chrome");
+    DebugLog("Enter: not in the address bar, passed to Chrome");
     return false;
   }
 
@@ -526,13 +522,12 @@ bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
 
   if (config.new_tab_disable &&
       IsOnNewTab(GetForegroundWindow(), config.new_tab_disable_name)) {
-    DebugLog(
-        L"Enter in the address bar: on the New Tab page, passed to Chrome");
+    DebugLog("Enter in the address bar: on the New Tab page, passed to Chrome");
     return false;
   }
 
   PostKey(VK_RETURN, mode == 1 ? MOD_ALT : MOD_SHIFT | MOD_ALT);
-  DebugLog(L"Enter in the address bar: sent {}",
+  DebugLog("Enter in the address bar: sent {}",
            mode == 1 ? L"Alt+Enter" : L"Shift+Alt+Enter");
   return true;
 }

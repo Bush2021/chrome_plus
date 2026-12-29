@@ -18,6 +18,6 @@ void InstallHooks(std::wstring_view purpose,
   }
   const LONG error = ::DetourTransactionCommit();
   if (error != NO_ERROR) {
-    DebugLog(L"{} hooks failed: {}", purpose, error);
+    DebugLog("{} hooks failed: {}", purpose, error);
   }
 }

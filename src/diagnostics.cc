@@ -63,14 +63,14 @@ void RotateOversizedLog() {
 
 void LogIni() {
   if (::GetFileAttributesW(GetIniPath().c_str()) == INVALID_FILE_ATTRIBUTES) {
-    DebugLog(L"{} not found, using defaults", GetIniPath());
+    DebugLog("{} not found, using defaults", GetIniPath());
     return;
   }
-  DebugLog(L"{}:", GetIniPath());
+  DebugLog("{}:", GetIniPath());
   for (const wchar_t* section : {L"general", L"tabs", L"keymapping"}) {
     for (const std::wstring& line : GetIniLines(section)) {
       if (!line.starts_with(L';')) {
-        DebugLog(L"  [{}] {}", section, line);
+        DebugLog("  [{}] {}", section, line);
       }
     }
   }
@@ -105,7 +105,7 @@ void LogLoadedModules() {
   for (const HMODULE module : modules) {
     wchar_t path[MAX_PATH] = {};
     if (::GetModuleFileNameW(module, path, MAX_PATH) && IsThirdParty(path)) {
-      DebugLog(L"Third-party module: {}", path);
+      DebugLog("Third-party module: {}", path);
     }
   }
 }
@@ -131,7 +131,7 @@ VOID CALLBACK OnDllNotification(ULONG reason, const void* data, PVOID) {
       static_cast<const LdrDllLoadedNotificationData*>(data)->full_dll_name;
   const std::wstring_view path(name->Buffer, name->Length / sizeof(wchar_t));
   if (IsThirdParty(path)) {
-    DebugLog(L"Third-party module loaded: {}", path);
+    DebugLog("Third-party module loaded: {}", path);
   }
 }
 
@@ -143,7 +143,7 @@ void WatchModuleLoads() {
   PVOID cookie = nullptr;
   if (!register_notification ||
       register_notification(0, OnDllNotification, nullptr, &cookie) != 0) {
-    DebugLog(L"Can't watch module loads");
+    DebugLog("Can't watch module loads");
   }
 }
 
@@ -162,17 +162,17 @@ void LogProcessStart() {
   wchar_t date[16] = {};
   ::GetDateFormatEx(LOCALE_NAME_INVARIANT, 0, &now, L"yyyy'-'MM'-'dd", date,
                     static_cast<int>(std::size(date)), nullptr);
-  DebugLog(L"---- Chrome++ {}, Chrome {}, {} ----",
+  DebugLog("---- Chrome++ {}, Chrome {}, {} ----",
            L"" RELEASE_VER_STR BUILD_ARCH,
            GetModuleVersion(::GetModuleHandleW(nullptr)), date);
-  DebugLog(L"Command line: {}", ::GetCommandLineW());
+  DebugLog("Command line: {}", ::GetCommandLineW());
 }
 
 void LogBrowserDetails() {
   if (!IsDebugLogEnabled()) {
     return;
   }
-  DebugLog(L"Windows {}, display scale {}%", GetWindowsVersion(),
+  DebugLog("Windows {}, display scale {}%", GetWindowsVersion(),
            ::MulDiv(GetSystemDpi(), 100, USER_DEFAULT_SCREEN_DPI));
   LogIni();
   LogLoadedModules();

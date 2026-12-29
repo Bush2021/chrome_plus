@@ -57,7 +57,7 @@ const std::wstring& GetCustomAppUserModelID() {
     for (int i = 60; i >= 0; i -= 4) {
       result += hex[(hash >> i) & 0xF];
     }
-    DebugLog(L"AppUserModelID: {}", result);
+    DebugLog("AppUserModelID: {}", result);
     return result;
   }();
   return custom_appid;

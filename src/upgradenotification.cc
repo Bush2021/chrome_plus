@@ -95,7 +95,7 @@ LSTATUS APIENTRY MyRegQueryValueExW(HKEY hKey,
     if (version.empty()) {
       version = RunningChromeVersion();
     }
-    DebugLog(L"Upgrade check: answered pv with '{}'", version);
+    DebugLog("Upgrade check: answered pv with '{}'", version);
     if (!version.empty()) {
       return AnswerString(version, lpType, lpData, lpcbData);
     }
@@ -140,8 +140,8 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
       rename_command_key.store(*phkResult);
     }
     DebugLog(
-        L"Upgrade: handed Chrome the command that swaps in the staged "
-        L"build ({})",
+        "Upgrade: handed Chrome the command that swaps in the staged "
+        "build ({})",
         result);
     return result;
   }
@@ -150,7 +150,7 @@ LSTATUS APIENTRY MyRegOpenKeyExW(HKEY hKey,
   if (result != ERROR_SUCCESS && clients_key) {
     if (RawRegOpenKeyExW(hKey, L"", 0, samDesired, phkResult) ==
         ERROR_SUCCESS) {
-      DebugLog(L"Upgrade check: no Google Update key, answering pv anyway");
+      DebugLog("Upgrade check: no Google Update key, answering pv anyway");
       return ERROR_SUCCESS;
     }
   }

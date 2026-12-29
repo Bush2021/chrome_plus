@@ -80,7 +80,7 @@ std::wstring FinishUpdateCommandLine() {
 int FinishUpdate() {
   const std::optional<std::wstring> version = StagedChromeVersion();
   if (!version) {
-    DebugLog(L"FinishUpdate: no staged build");
+    DebugLog("FinishUpdate: no staged build");
     return kRenameFailed;
   }
 
@@ -90,7 +90,7 @@ int FinishUpdate() {
     std::wstring source = AppPath(from);
     std::wstring target = AppPath(to);
     if (!MoveFileExW(source.c_str(), target.c_str(), flags)) {
-      DebugLog(L"FinishUpdate: {} -> {} failed: {}", from, to, GetLastError());
+      DebugLog("FinishUpdate: {} -> {} failed: {}", from, to, GetLastError());
       return false;
     }
     renamed.emplace_back(std::move(source), std::move(target));
@@ -116,6 +116,6 @@ int FinishUpdate() {
     return kRenameFailed;
   }
   DeleteFileW(AppPath(kStagedMarker).c_str());
-  DebugLog(L"FinishUpdate: swapped in Chrome {}", *version);
+  DebugLog("FinishUpdate: swapped in Chrome {}", *version);
   return kRenameSuccessful;
 }
