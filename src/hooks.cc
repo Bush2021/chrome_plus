@@ -11,6 +11,14 @@
 
 void InstallHooks(std::wstring_view purpose,
                   std::initializer_list<Hook> hooks) {
+  for (const Hook& hook : hooks) {
+    if (hook.module) {
+      const HMODULE module =
+          ::LoadLibraryExW(hook.module, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+      *hook.original = reinterpret_cast<void*>(
+          module ? ::GetProcAddress(module, hook.name) : nullptr);
+    }
+  }
   ::DetourTransactionBegin();
   ::DetourUpdateThread(::GetCurrentThread());
   for (const Hook& hook : hooks) {

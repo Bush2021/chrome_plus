@@ -4,6 +4,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
+
+// Returns the arguments in `command_line` after the program, as
+// `CommandLineToArgvW` splits them. That one takes shell32.dll, whose load is
+// most of what the launcher costs.
+std::vector<std::wstring> ParseArguments(std::wstring_view command_line);
 
 // Quotes `arg` when it needs that for `CommandLineToArgvW`, which Chrome reads
 // its command line with, to return it unchanged.

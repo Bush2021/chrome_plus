@@ -10,8 +10,8 @@
 namespace {
 
 auto RawUpdateProcThreadAttribute = UpdateProcThreadAttribute;
-auto RawCryptProtectData = CryptProtectData;
-auto RawCryptUnprotectData = CryptUnprotectData;
+decltype(&CryptProtectData) RawCryptProtectData;
+decltype(&CryptUnprotectData) RawCryptUnprotectData;
 auto RawGetVolumeInformationW = GetVolumeInformationW;
 
 BOOL WINAPI FakeGetComputerName(_Out_ LPTSTR lpBuffer,
@@ -131,6 +131,8 @@ void MakeGreen() {
                {{RawGetComputerNameW, FakeGetComputerName},
                 {RawGetVolumeInformationW, FakeGetVolumeInformation},
                 {RawUpdateProcThreadAttribute, MyUpdateProcThreadAttribute},
-                {RawCryptProtectData, MyCryptProtectData},
-                {RawCryptUnprotectData, MyCryptUnprotectData}});
+                {L"crypt32.dll", "CryptProtectData", RawCryptProtectData,
+                 MyCryptProtectData},
+                {L"crypt32.dll", "CryptUnprotectData", RawCryptUnprotectData,
+                 MyCryptUnprotectData}});
 }

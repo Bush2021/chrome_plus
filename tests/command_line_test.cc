@@ -1,8 +1,13 @@
 #include "command_line.h"
 
+#include <windows.h>
+
+#include <shellapi.h>
+
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "gtest/gtest.h"
 
@@ -15,6 +20,37 @@ std::wstring BrowserArgs(
     const std::optional<std::wstring>& disk_cache_dir = std::nullopt) {
   return GetBrowserArgs(command_line, configured_args, user_data_dir,
                         disk_cache_dir);
+}
+
+std::vector<std::wstring> ArgumentsFromWindows(const std::wstring& line) {
+  int count = 0;
+  wchar_t** const values = ::CommandLineToArgvW(line.c_str(), &count);
+  std::vector<std::wstring> args(values + 1, values + count);
+  ::LocalFree(values);
+  return args;
+}
+
+TEST(ParseArgumentsTest, SplitsAsWindowsDoes) {
+  for (const wchar_t* line :
+       {L"chrome.exe", L"chrome.exe  a\tb ", L"\"C:\\My Chrome\\chrome.exe\" a",
+        L"\"C:\\My Chrome\\chrome.exe\"a b", L"\"chrome.exe a b",
+        L"C:\\\"My Chrome\"\\chrome.exe a", L" a b", L"\ta", L"chrome.exe a\nb",
+        L"chrome.exe --user-data-dir=\"C:\\My Data\\\\\" --lang=\"zh CN\""}) {
+    EXPECT_EQ(ParseArguments(line), ArgumentsFromWindows(line)) << line;
+  }
+
+  // Every argument text of up to 8 characters that the rules tell apart.
+  constexpr std::wstring_view kCharacters = L"a \\\"";
+  constexpr size_t kLength = 8;
+  for (size_t length = 1; length <= kLength; ++length) {
+    for (size_t number = 0; number < size_t{1} << (2 * length); ++number) {
+      std::wstring line = L"chrome.exe ";
+      for (size_t i = 0; i < length; ++i) {
+        line += kCharacters[number >> (2 * i) & 3];
+      }
+      ASSERT_EQ(ParseArguments(line), ArgumentsFromWindows(line)) << line;
+    }
+  }
 }
 
 TEST(GetBrowserArgsTest, AddsPortable) {

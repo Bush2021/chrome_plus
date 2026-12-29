@@ -326,7 +326,7 @@ void Wrap(void** ppv) {
   *ppv = static_cast<Interface*>(new T(std::move(real)));
 }
 
-auto RawCoCreateInstance = CoCreateInstance;
+decltype(&CoCreateInstance) RawCoCreateInstance;
 
 HRESULT WINAPI MyCoCreateInstance(REFCLSID rclsid,
                                   LPUNKNOWN outer,
@@ -346,14 +346,14 @@ HRESULT WINAPI MyCoCreateInstance(REFCLSID rclsid,
   return hr;
 }
 
-auto RawSetCurrentProcessExplicitAppUserModelID =
-    SetCurrentProcessExplicitAppUserModelID;
+decltype(&SetCurrentProcessExplicitAppUserModelID)
+    RawSetCurrentProcessExplicitAppUserModelID;
 
 HRESULT WINAPI MySetCurrentProcessExplicitAppUserModelID(PCWSTR appid) {
   return RawSetCurrentProcessExplicitAppUserModelID(MapAppId(appid));
 }
 
-auto RawSHGetPropertyStoreForWindow = SHGetPropertyStoreForWindow;
+decltype(&SHGetPropertyStoreForWindow) RawSHGetPropertyStoreForWindow;
 
 HRESULT WINAPI MySHGetPropertyStoreForWindow(HWND hwnd,
                                              REFIID riid,
@@ -371,8 +371,11 @@ HRESULT WINAPI MySHGetPropertyStoreForWindow(HWND hwnd,
 
 void SetAppId() {
   InstallHooks(L"AppUserModelID",
-               {{RawSetCurrentProcessExplicitAppUserModelID,
+               {{L"shell32.dll", "SetCurrentProcessExplicitAppUserModelID",
+                 RawSetCurrentProcessExplicitAppUserModelID,
                  MySetCurrentProcessExplicitAppUserModelID},
-                {RawSHGetPropertyStoreForWindow, MySHGetPropertyStoreForWindow},
-                {RawCoCreateInstance, MyCoCreateInstance}});
+                {L"shell32.dll", "SHGetPropertyStoreForWindow",
+                 RawSHGetPropertyStoreForWindow, MySHGetPropertyStoreForWindow},
+                {L"ole32.dll", "CoCreateInstance", RawCoCreateInstance,
+                 MyCoCreateInstance}});
 }

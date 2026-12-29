@@ -15,9 +15,9 @@
 
 namespace {
 
-auto RawRegOpenKeyExW = RegOpenKeyExW;
-auto RawRegQueryValueExW = RegQueryValueExW;
-auto RawRegCloseKey = RegCloseKey;
+decltype(&RegOpenKeyExW) RawRegOpenKeyExW;
+decltype(&RegQueryValueExW) RawRegQueryValueExW;
+decltype(&RegCloseKey) RawRegCloseKey;
 
 std::atomic<HKEY> rename_command_key{nullptr};
 
@@ -171,7 +171,10 @@ void UpgradeNotification() {
     return;
   }
 
-  InstallHooks(L"Upgrade", {{RawRegOpenKeyExW, MyRegOpenKeyExW},
-                            {RawRegQueryValueExW, MyRegQueryValueExW},
-                            {RawRegCloseKey, MyRegCloseKey}});
+  InstallHooks(
+      L"Upgrade",
+      {{L"advapi32.dll", "RegOpenKeyExW", RawRegOpenKeyExW, MyRegOpenKeyExW},
+       {L"advapi32.dll", "RegQueryValueExW", RawRegQueryValueExW,
+        MyRegQueryValueExW},
+       {L"advapi32.dll", "RegCloseKey", RawRegCloseKey, MyRegCloseKey}});
 }

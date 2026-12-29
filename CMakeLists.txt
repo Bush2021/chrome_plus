@@ -137,6 +137,7 @@ add_library(chrome_plus SHARED
   src/config.cc
   src/crt.cc
   src/debuglog.cc
+  src/delayload.cc
   src/diagnostics.cc
   src/green.cc
   src/hijack.cc
@@ -198,6 +199,13 @@ target_link_options(chrome_plus PRIVATE
   LINKER:/DYNAMICBASE
   LINKER:/MANIFEST:NO
 )
+
+# chrome.exe itself takes only a few system DLLs. These load when they are first
+# used, so the launcher and Chrome's crash handler go without them. A hook names
+# the DLL of a function in one of them (`Hook` in src/hooks.h).
+foreach(dll advapi32 crypt32 ole32 oleaut32 shell32 user32)
+  target_link_options(chrome_plus PRIVATE LINKER:/DELAYLOAD:${dll}.dll)
+endforeach()
 
 # The Hybrid CRT: the Universal CRT comes from Windows 10, and only the rest of
 # the runtime, which Windows lacks, is linked in.
@@ -282,6 +290,7 @@ add_executable(chrome_plus_interactive_tests EXCLUDE_FROM_ALL
   tests/interactive/page_interactivetest.cc
   tests/interactive/policies_interactivetest.cc
   tests/interactive/tabs_interactivetest.cc
+  tests/interactive/window_interactivetest.cc
 )
 target_link_libraries(chrome_plus_interactive_tests PRIVATE
   chrome_plus_test_support

@@ -8,7 +8,7 @@
 
 namespace {
 
-auto RawRegOpenKeyExW = RegOpenKeyExW;
+decltype(&RegOpenKeyExW) RawRegOpenKeyExW;
 
 bool IsPolicyKey(LPCWSTR lpSubKey) {
   if (!lpSubKey) {
@@ -40,5 +40,6 @@ void IgnorePolicies() {
     return;
   }
 
-  InstallHooks(L"Policy", {{RawRegOpenKeyExW, MyRegOpenKeyExW}});
+  InstallHooks(L"Policy", {{L"advapi32.dll", "RegOpenKeyExW", RawRegOpenKeyExW,
+                            MyRegOpenKeyExW}});
 }
