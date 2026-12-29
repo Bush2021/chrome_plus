@@ -127,6 +127,51 @@ TEST_F(AddressBarTest, NewTabPageOpensInItsTab) {
   EXPECT_TRUE(PagesBecome({"Typed"}));
 }
 
+// With these the toolbar is a page (chrome/browser/ui/ui_features.cc).
+constexpr wchar_t kWebToolbar[] =
+    L"--enable-features=InitialWebUI,WebUIReloadButton,WebUIBackForwardButton,"
+    L"WebUIHomeButton,WebUISplitTabsButton,WebUILocationBar";
+
+TEST_F(AddressBarTest, OpensInANewTabFromAWebToolbar) {
+  StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {Page(L"One")},
+                kWebToolbar);
+  // Before anything else reads the toolbar. Just started, Chrome can ignore
+  // the key.
+  EXPECT_TRUE(WaitUntil([&] {
+    Press({VK_CONTROL}, 'L');
+    std::this_thread::sleep_for(1s);
+    Press(VK_RETURN);
+    return WaitUntil([&] { return Pages().size() > 1; }, 20s);
+  }));
+  EXPECT_TRUE(PagesBecome({"One", "One"}));
+  ASSERT_FALSE(ui_.FindByClass(window_, L"WebUIToolbarWebView").empty());
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"One", "One", "Typed"}));
+  EXPECT_TRUE(SelectedBecomes(L"Typed"));
+  // An arrow key moves the focus that UI Automation shows off the text field.
+  TypeAddress(L"chrome://");
+  std::this_thread::sleep_for(1s);
+  Press(VK_DOWN);
+  std::this_thread::sleep_for(500ms);
+  Press(VK_RETURN);
+  EXPECT_TRUE(WaitUntil([&] { return Pages().size() == 4; }));
+}
+
+// The toolbar's page still names its text field when asked for its focus.
+TEST_F(AddressBarTest, EnterInThePageStaysThereWithAWebToolbar) {
+  StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n",
+                {Page(L"Keys",
+                      L"<script>addEventListener('keydown', e => "
+                      L"document.title = e.key + e.altKey)</script>")},
+                kWebToolbar);
+  Press({VK_CONTROL}, 'L');
+  std::this_thread::sleep_for(1s);
+  Click(PagePoint());
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Enterfalse"}));
+}
+
 // Chrome++ once didn't know the New Tab button of vertical tabs, whose name
 // tells it the page's.
 TEST_F(AddressBarTest, NewTabPageOpensInItsTabWithVerticalTabs) {

@@ -249,7 +249,9 @@ Titles InteractiveTest::Pages() {
     const std::string_view target =
         std::string_view(targets).substr(at, end - at);
     if (target.contains(R"("type":"page")") &&
-        !target.contains(R"("url":"devtools://)")) {
+        !target.contains(R"("url":"devtools://)") &&
+        // Parts of Chrome's own UI, such as a toolbar that is a page.
+        !target.contains(".top-chrome/")) {
       titles.push_back(JsonString(target, "title"));
     }
   }
@@ -302,11 +304,17 @@ std::optional<RECT> InteractiveTest::WaitFor(CONTROLTYPEID type,
 void InteractiveTest::TypeAddress(std::wstring_view address) const {
   // The address bar can drop what is typed right after it takes the keyboard.
   EXPECT_TRUE(WaitUntil([&] {
+    // With a web toolbar the address bar is part of a page and has no class.
+    const bool web = ui_.FindByClass(window_, L"OmniboxViewViews").empty();
     Press({VK_CONTROL}, 'L');
+    if (web) {
+      std::this_thread::sleep_for(500ms);
+    }
     Type(address);
     return WaitUntil(
         [&] {
-          return ui_.FieldText(window_, L"OmniboxViewViews")
+          return (web ? ui_.FocusedText()
+                      : ui_.FieldText(window_, L"OmniboxViewViews"))
               .starts_with(address);
         },
         2s);

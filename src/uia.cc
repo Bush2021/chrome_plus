@@ -423,7 +423,8 @@ bool IsContentBoundary(const ComPtr<IUIAutomationElement>& element,
                        std::wstring_view class_name) {
   return std::ranges::contains(
              std::initializer_list<std::wstring_view>{
-                 L"MultiContentsView", L"WebView", L"ContentsWebView"},
+                 L"MultiContentsView", L"WebView", L"ContentsWebView",
+                 L"WebUIToolbarWebView"},
              class_name) ||
          HasNativeWindowHandle(element);
 }
@@ -1241,15 +1242,54 @@ FindBookmarkCoveringPoint(const UiaSession& session, HWND window, POINT pt) {
                               session.class_conditions.menu_item_view, pt);
 }
 
-// The address bar, found without a look at the page.
-ComPtr<IUIAutomationElement> FindOmnibox(const UiaSession& session,
-                                         HWND window) {
-  IUIAutomationTreeWalker* walker = session.control_view_walker.Get();
-  const auto top_container = FindShallowDescendantByClasses(
-      walker, GetElementFromWindow(session, window), {L"TopContainerView"},
-      /*max_visited=*/256);
-  return FindShallowDescendantByClasses(
-      walker, top_container, {L"OmniboxViewViews"}, /*max_visited=*/256);
+// Whether the address bar in `toolbar` has the focus. That is the web view that
+// draws the address bar and the buttons beside it with
+// `features::kWebUILocationBar`
+// (chrome/browser/ui/views/toolbar/webui_toolbar_web_view.cc).
+//
+// All there that takes the focus but the address bar is a button, so look for
+// none: with a suggestion selected by an arrow key the focus is on an element
+// beside the text field (`ariaActiveDescendantElement` in
+// chrome/browser/resources/webui_toolbar/readonly_omnibox.ts). At the first
+// look Chrome has yet to build this page's tree, and the focus is on the page
+// itself. Whatever has it there, take it for the address bar: that is the
+// likelier one, and waiting for the tree here would keep Chrome from building
+// it.
+//
+// Reading this page is fine: since Chrome 160 it doesn't turn on the
+// accessibility of the others (`IsNativeAdaptedWebContents` in
+// ui/accessibility/platform/ax_platform_node_win.cc).
+bool IsWebOmniboxFocused(const UiaSession& session,
+                         const ComPtr<IUIAutomationElement>& toolbar) {
+  ScopedVariant yes;
+  yes.Ref().vt = VT_BOOL;
+  yes.Ref().boolVal = VARIANT_TRUE;
+  ComPtr<IUIAutomationCondition> has_focus;
+  ComPtr<IUIAutomationElement> in_toolbar;
+  CONTROLTYPEID type = 0;
+  if (!toolbar ||
+      FAILED(session.automation->CreatePropertyCondition(
+          UIA_HasKeyboardFocusPropertyId, yes.Ref(),
+          has_focus.ReleaseAndGetAddressOf())) ||
+      FAILED(toolbar->FindFirstBuildCache(
+          TreeScope_Subtree, has_focus.Get(), session.raw_view_request.Get(),
+          in_toolbar.ReleaseAndGetAddressOf())) ||
+      !in_toolbar || FAILED(in_toolbar->get_CurrentControlType(&type)) ||
+      type == UIA_ButtonControlTypeId) {
+    return false;
+  }
+  // The toolbar's page remembers its focus while another page has the keyboard.
+  // To compare the two takes no property that turns accessibility on
+  // (`NotifyAPIObserverForPropertyRequest` in the file above).
+  ComPtr<IUIAutomationElement> focused;
+  BOOL same = FALSE;
+  return SUCCEEDED(session.automation->GetFocusedElementBuildCache(
+             session.raw_view_request.Get(),
+             focused.ReleaseAndGetAddressOf())) &&
+         focused &&
+         SUCCEEDED(session.automation->CompareElements(in_toolbar.Get(),
+                                                       focused.Get(), &same)) &&
+         same;
 }
 
 }  // namespace
@@ -1465,10 +1505,20 @@ bool IsOmniboxFocused() {
   if (!session || !focus) {
     return false;
   }
-  const auto omnibox = FindOmnibox(*session, GetAncestor(focus, GA_ROOT));
-  BOOL focused = FALSE;
-  return omnibox && SUCCEEDED(omnibox->get_CurrentHasKeyboardFocus(&focused)) &&
-         focused;
+  IUIAutomationTreeWalker* walker = session->control_view_walker.Get();
+  const auto top_container = FindShallowDescendantByClasses(
+      walker, GetElementFromWindow(*session, GetAncestor(focus, GA_ROOT)),
+      {L"TopContainerView"}, /*max_visited=*/256);
+  if (const auto omnibox = FindShallowDescendantByClasses(
+          walker, top_container, {L"OmniboxViewViews"},
+          /*max_visited=*/256)) {
+    BOOL focused = FALSE;
+    return SUCCEEDED(omnibox->get_CurrentHasKeyboardFocus(&focused)) && focused;
+  }
+  return IsWebOmniboxFocused(
+      *session, FindShallowDescendantByClasses(walker, top_container,
+                                               {L"WebUIToolbarWebView"},
+                                               /*max_visited=*/256));
 }
 
 bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {

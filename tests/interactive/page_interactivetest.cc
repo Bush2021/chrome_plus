@@ -31,6 +31,17 @@ TEST_F(PageTest, GesturesLeavePageAccessibilityOff) {
   Press(VK_ESCAPE);
   Click(page);
   Press(VK_RETURN);
+  // Enter in the address bar opens the page once more.
+  ASSERT_TRUE(WaitUntil([&] {
+    Press({VK_CONTROL}, 'L');
+    Press(VK_RETURN);
+    return WaitUntil([&] { return Pages().size() == 4; }, 20s);
+  }));
+  Click(page);
+  Press(VK_RETURN);
+  Press({VK_CONTROL}, 'W');
+  ASSERT_TRUE(PagesBecome({"One", "Three", "Two"}));
+  std::this_thread::sleep_for(500ms);
   Press({VK_CONTROL}, 'W');
   ASSERT_TRUE(PagesBecome({"One", "Two"}));
   std::this_thread::sleep_for(1s);

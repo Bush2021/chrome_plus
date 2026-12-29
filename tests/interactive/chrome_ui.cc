@@ -47,6 +47,20 @@ std::wstring Name(IUIAutomationElement* element) {
   return result;
 }
 
+std::wstring Value(IUIAutomationElement* field) {
+  VARIANT value{};
+  if (FAILED(
+          field->GetCurrentPropertyValue(UIA_ValueValuePropertyId, &value))) {
+    return {};
+  }
+  std::wstring text;
+  if (value.vt == VT_BSTR) {
+    text.assign(value.bstrVal, ::SysStringLen(value.bstrVal));
+  }
+  ::VariantClear(&value);
+  return text;
+}
+
 bool TypeCondition(IUIAutomation* automation,
                    CONTROLTYPEID type,
                    Com<IUIAutomationCondition>& out) {
@@ -270,21 +284,22 @@ std::wstring ChromeUi::FieldText(HWND window,
   Com<IUIAutomationElement> root;
   Com<IUIAutomationCondition> condition;
   Com<IUIAutomationElement> field;
-  VARIANT value{};
   if (!automation_ || !ClassCondition(automation_, class_name, condition) ||
       FAILED(automation_->ElementFromHandle(window, &root)) || !root.get() ||
       FAILED(root->FindFirst(TreeScope_Descendants, condition.get(), &field)) ||
-      !field.get() ||
-      FAILED(
-          field->GetCurrentPropertyValue(UIA_ValueValuePropertyId, &value))) {
+      !field.get()) {
     return {};
   }
-  std::wstring text;
-  if (value.vt == VT_BSTR) {
-    text.assign(value.bstrVal, ::SysStringLen(value.bstrVal));
+  return Value(field.get());
+}
+
+std::wstring ChromeUi::FocusedText() const {
+  Com<IUIAutomationElement> focused;
+  if (!automation_ || FAILED(automation_->GetFocusedElement(&focused)) ||
+      !focused.get()) {
+    return {};
   }
-  ::VariantClear(&value);
-  return text;
+  return Value(focused.get());
 }
 
 bool ChromeUi::MenuOpen(DWORD pid, HWND main) const {
