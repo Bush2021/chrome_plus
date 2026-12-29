@@ -409,6 +409,24 @@ TEST_F(TabsTest, KeepsTheLastTabOnQuickMiddleClicks) {
   EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kMiddle));
 }
 
+// Chrome closes the tab that slides under the cursor between a press on a
+// closing tab and its release.
+TEST_F(TabsTest, KeepsTheLastTabThatSlidesUnderAMiddleClick) {
+  Start(L"", {L"One", L"Two"});
+  POINT point = TabPoint(L"One");
+  const std::optional<Tab> one = ui_.FindTab(window_, L"One");
+  ASSERT_TRUE(one);
+  // The far side of the tab, which it soon shrinks away from.
+  point.x += (one->rect.right - one->rect.left) / 5;
+  MiddleClickAndHold(point);
+  ButtonUp(point, Button::kMiddle);
+  // On a slow computer the first tab is gone before the release, which then
+  // closes nothing.
+  EXPECT_TRUE(WaitUntil([&] { return Pages().size() == 1; }));
+  std::this_thread::sleep_for(1s);
+  EXPECT_EQ(Pages().size(), 1u);
+}
+
 TEST_F(TabsTest, KeepsTheLastTabOnQuickRightClicks) {
   Start(L"[tabs]\r\nright_click_close=1\r\n", {L"One", L"Two", L"Three"});
   EXPECT_TRUE(QuickClicksReplace("Three", TabPoint(L"One"), Button::kRight));

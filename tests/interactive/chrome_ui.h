@@ -67,6 +67,8 @@ void ButtonDown(POINT point, Button button = Button::kLeft);
 void ButtonUp(POINT point, Button button = Button::kLeft);
 void Click(POINT point, Button button = Button::kLeft);
 void DoubleClick(POINT point);
+// Leaves the middle button down after a middle click at `point`.
+void MiddleClickAndHold(POINT point);
 // Clicks at `point` with a hand that is on its way to `next`: the cursor is
 // there before Chrome handles the release.
 void ClickMovingTo(POINT point, POINT next);

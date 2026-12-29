@@ -40,7 +40,8 @@ class ClosingTabs {
   // The tabs that stay in the window.
   [[nodiscard]] std::vector<Tab> Open(const TabStrip& strip, ULONGLONG now);
   [[nodiscard]] TabClose WhatCloses(const TabStrip& strip,
-                                    const TabId& clicked,
+                                    const TabId& pressed,
+                                    const TabId& released,
                                     ULONGLONG now);
 
  private:

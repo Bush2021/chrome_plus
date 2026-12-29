@@ -66,10 +66,12 @@ void ReplaceLastTab(HWND hwnd) {
   ExecuteCommand(IDC_WINDOW_CLOSE_OTHER_TABS, hwnd);
 }
 
-// What a click to close `tab` closes. Only `keep_last_tab` has to know.
-TabClose CloseAt(POINT pt, const TabId& tab) {
-  return GetConfig().keep_last_tab ? WhatCloses(GetChromeRootWindowAt(pt), tab)
-                                   : TabClose{};
+// What `press`, released at `pt` over `released`, closes. Only `keep_last_tab`
+// has to know.
+TabClose CloseAt(const Press& press, POINT pt, const TabId& released) {
+  return GetConfig().keep_last_tab
+             ? WhatCloses(GetChromeRootWindowAt(pt), press.tab, released)
+             : TabClose{};
 }
 
 // Notes what `close` closes. Returns whether that was the last tab, which this
@@ -227,7 +229,7 @@ bool HandleDoubleClick(const Press& press) {
                                          : L"on the close button");
     return false;
   }
-  const TabClose close = CloseAt(pt, press.tab);
+  const TabClose close = CloseAt(press, pt, press.tab);
   if (GetConfig().keep_last_tab && close.tab != press.tab) {
     // The command below would close the tab that Chrome selected instead.
     DebugLog("Double-click at {}: the tab is closing already", pt);
@@ -262,7 +264,7 @@ bool HandleRightClick(const Press& press, HWND hwnd, POINT pt) {
     LogPassedGesture(L"Right-click", pt, L"the button went down elsewhere");
     return false;
   }
-  if (!ReplaceIfLast(CloseAt(pt, hit->id), L"Right-click", pt)) {
+  if (!ReplaceIfLast(CloseAt(press, pt, hit->id), L"Right-click", pt)) {
     PostMouse(hwnd, WM_MBUTTONDOWN, MK_MBUTTON, pt);
     PostMouse(hwnd, WM_MBUTTONUP, 0, pt);
     DebugLog("Right-click at {}: sent a middle click to close the tab", pt);
@@ -281,14 +283,12 @@ bool HandleMiddleClick(const Press& press, POINT pt) {
     LogPassedGesture(L"Middle click", pt, L"not on a tab");
     return false;
   }
-  // Chrome closes a tab only when the button goes down and up on it
-  // (`Tab::OnMouseReleased` in chrome/browser/ui/views/tabs/tab.cc).
-  if (hit->id != press.tab) {
+
+  const TabClose close = CloseAt(press, pt, hit->id);
+  if (!close.tab && hit->id != press.tab) {
     LogPassedGesture(L"Middle click", pt, L"the button went down elsewhere");
     return false;
   }
-
-  const TabClose close = CloseAt(pt, hit->id);
   if (ReplaceIfLast(close, L"Middle click", pt)) {
     return true;
   }
@@ -306,7 +306,7 @@ bool HandleCloseButton(const Press& press, POINT pt) {
   if (!hit || !hit->on_close_button || hit->id != press.tab) {
     return false;
   }
-  const TabClose close = CloseAt(pt, hit->id);
+  const TabClose close = CloseAt(press, pt, hit->id);
   if (ReplaceIfLast(close, L"Close button", pt)) {
     return true;
   }

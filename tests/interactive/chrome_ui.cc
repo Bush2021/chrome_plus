@@ -441,6 +441,12 @@ void DoubleClick(POINT point) {
         MouseInput(MOUSEEVENTF_LEFTDOWN), MouseInput(MOUSEEVENTF_LEFTUP)});
 }
 
+void MiddleClickAndHold(POINT point) {
+  MoveTo(point);
+  Send({MouseInput(MOUSEEVENTF_MIDDLEDOWN), MouseInput(MOUSEEVENTF_MIDDLEUP),
+        MouseInput(MOUSEEVENTF_MIDDLEDOWN)});
+}
+
 void Wheel(POINT point, int notches) {
   TurnWheel(point, notches * WHEEL_DELTA);
 }

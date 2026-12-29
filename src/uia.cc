@@ -1270,7 +1270,7 @@ std::optional<TabHit> FindTabAt(POINT pt) {
                 .on_close_button = IsOnTabCloseButton(*session, tab, pt)};
 }
 
-TabClose WhatCloses(HWND hwnd, const TabId& tab) {
+TabClose WhatCloses(HWND hwnd, const TabId& pressed, const TabId& released) {
   UiaSession* session = GetUiaSession();
   RECT region_rect;
   TabUiCache* ui =
@@ -1279,7 +1279,7 @@ TabClose WhatCloses(HWND hwnd, const TabId& tab) {
     return {};
   }
   return session->closing_tabs.WhatCloses(ReadTabStrip(*session, ui->container),
-                                          tab, GetTickCount64());
+                                          pressed, released, GetTickCount64());
 }
 
 bool SelectTab(const TabHit& hit) {
