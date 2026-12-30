@@ -162,6 +162,11 @@ jobs:
         with:
           msi: googlechromestandaloneenterprise.msi
 
+      - name: Install Sound Device
+        # The driver is for x64 only.
+        if: matrix.arch != 'arm64'
+        uses: ./.github/actions/install-sound-device
+
       - name: Test Chrome++
         env:
           TESTS: ${{ runner.temp }}\tests
