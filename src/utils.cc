@@ -100,15 +100,16 @@ std::wstring GetAbsolutePath(const std::wstring& path) {
 }
 
 std::wstring ExpandEnvironmentPath(const std::wstring& path) {
-  std::vector<wchar_t> buffer(MAX_PATH);
-  size_t ExpandedLength = ::ExpandEnvironmentStrings(
-      path.c_str(), &buffer[0], static_cast<DWORD>(buffer.size()));
-  if (ExpandedLength > buffer.size()) {
-    buffer.resize(ExpandedLength);
-    ExpandedLength = ::ExpandEnvironmentStrings(
-        path.c_str(), &buffer[0], static_cast<DWORD>(buffer.size()));
+  // Both lengths count the terminating null.
+  const DWORD size = ::ExpandEnvironmentStringsW(path.c_str(), nullptr, 0);
+  std::wstring expanded(size, L'\0');
+  const DWORD length =
+      ::ExpandEnvironmentStringsW(path.c_str(), expanded.data(), size);
+  if (length == 0 || length > size) {
+    return L"";
   }
-  return std::wstring(&buffer[0], 0, ExpandedLength);
+  expanded.resize(length - 1);
+  return expanded;
 }
 
 // `GetFileVersionInfoW` would go through this DLL's own forwarding exports,

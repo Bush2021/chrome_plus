@@ -1,5 +1,7 @@
 #include "utils.h"
 
+#include <windows.h>
+
 #include <string>
 #include <vector>
 
@@ -17,6 +19,16 @@ TEST(StringSplitTest, KeepsEmptyParts) {
 TEST(StringSplitTest, TrimsSpacesAndOnePairOfTheEnclosure) {
   EXPECT_EQ(StringSplit(L" \"New Tab\" ,\"\"a\"\",b, ", L',', L"\""),
             std::vector<std::wstring>({L"New Tab", L"\"a\"", L"b", L""}));
+}
+
+TEST(ExpandEnvironmentPathTest, ReturnsJustTheExpandedText) {
+  EXPECT_EQ(ExpandEnvironmentPath(L""), L"");
+  EXPECT_EQ(ExpandEnvironmentPath(L"C:\\a b"), L"C:\\a b");
+  const std::wstring value(1000, L'x');
+  ::SetEnvironmentVariableW(L"CHROME_PLUS_TEST_VALUE", value.c_str());
+  EXPECT_EQ(ExpandEnvironmentPath(L"%CHROME_PLUS_TEST_VALUE%\\Data"),
+            value + L"\\Data");
+  ::SetEnvironmentVariableW(L"CHROME_PLUS_TEST_VALUE", nullptr);
 }
 
 }  // namespace

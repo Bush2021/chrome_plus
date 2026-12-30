@@ -3,7 +3,6 @@
 #include <windows.h>
 
 #include <string>
-#include <vector>
 
 #include "command_line.h"
 #include "config.h"
@@ -46,9 +45,6 @@ void Portable(LPWSTR param) {
     command_line.push_back(L' ');
     command_line.append(args);
   }
-  std::vector<wchar_t> command_line_buffer(command_line.begin(),
-                                           command_line.end());
-  command_line_buffer.emplace_back(L'\0');
   DebugLog("Launcher command line: {}", param);
   DebugLog("Relaunching as {}", command_line);
 
@@ -85,8 +81,8 @@ void Portable(LPWSTR param) {
   // https://chromium.googlesource.com/chromium/src/+/HEAD/base/process/launch_win.cc#388
   // https://chromium.googlesource.com/chromium/src/+/HEAD/chrome/app/chrome_exe_main_win.cc#61
   // https://github.com/Bush2021/chrome_plus/issues/252
-  if (!::CreateProcessW(path.c_str(), command_line_buffer.data(), nullptr,
-                        nullptr, TRUE, 0, nullptr, current_directory.c_str(),
+  if (!::CreateProcessW(path.c_str(), command_line.data(), nullptr, nullptr,
+                        TRUE, 0, nullptr, current_directory.c_str(),
                         &startup_info, &process_info)) {
     DebugLog("Can't relaunch: error {}", GetLastError());
     return;
