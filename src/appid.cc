@@ -5,17 +5,17 @@
 #include <propkey.h>
 #include <shlwapi.h>
 #include <shobjidl.h>
+#include <wrl/client.h>
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <memory>
-#include <new>
-#include <ranges>
+#include <cstring>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "chromewindow.h"
 #include "debuglog.h"
@@ -34,6 +34,8 @@
 // list (New window, New Incognito window, ...) all land in one taskbar group.
 
 namespace {
+
+using Microsoft::WRL::ComPtr;
 
 // 64-bit FNV-1a.
 uint64_t Fnv1aHash(std::span<const std::byte> bytes) {
@@ -69,30 +71,20 @@ LPCWSTR MapAppId(LPCWSTR id) {
   return id && ::IsWebAppId(id) ? id : GetCustomAppUserModelID().c_str();
 }
 
-struct PropVariantDeleter {
-  void operator()(PROPVARIANT* pv) const {
-    PropVariantClear(pv);
-    delete pv;
+// Sets `pv` to a copy of this copy's ID, which the caller frees with
+// `PropVariantClear`. `InitPropVariantFromString` is not used because it
+// significantly increases the size of the binary (~25KB).
+HRESULT CopyAppIdTo(PROPVARIANT* pv) {
+  const std::wstring& id = GetCustomAppUserModelID();
+  const size_t size = (id.size() + 1) * sizeof(wchar_t);
+  *pv = {};
+  pv->pwszVal = static_cast<LPWSTR>(CoTaskMemAlloc(size));
+  if (!pv->pwszVal) {
+    return E_OUTOFMEMORY;
   }
-};
-using ScopedPropVariant = std::unique_ptr<PROPVARIANT, PropVariantDeleter>;
-
-// `InitPropVariantFromString` is not used because it significantly increases
-// the size of the binary (~25KB).
-ScopedPropVariant MakeAppIdVariant() {
-  auto pv = ScopedPropVariant(new PROPVARIANT{});
-  pv->vt = VT_EMPTY;
-  const auto& id = GetCustomAppUserModelID();
-  const size_t char_count = id.size() + 1;
-  const size_t byte_len = char_count * sizeof(wchar_t);
-  pv->pwszVal = static_cast<LPWSTR>(CoTaskMemAlloc(byte_len));
-  if (pv->pwszVal) {
-    pv->vt = VT_LPWSTR;
-    std::span<wchar_t> dest_span{pv->pwszVal, char_count};
-    auto result = std::ranges::copy(id, dest_span.begin());
-    *result.out = L'\0';
-  }
-  return pv;
+  std::memcpy(pv->pwszVal, id.c_str(), size);
+  pv->vt = VT_LPWSTR;
+  return S_OK;
 }
 
 // CLSID_ShellLink serves every .lnk the process touches, so only links whose
@@ -108,13 +100,13 @@ bool TargetsAppDir(IShellLinkW* link) {
                                 TRUE) == CSTR_EQUAL;
 }
 
-// Forwards to the wrapped object, which it owns one reference to. A
-// QueryInterface for anything but `Interface` reaches the wrapped object.
+// Forwards to the wrapped object. A QueryInterface for anything but `Interface`
+// reaches the wrapped object.
 template <typename Interface>
 class Wrapper : public Interface {
  public:
-  explicit Wrapper(Interface* real) : real_(real) {}
-  virtual ~Wrapper() { real_->Release(); }
+  explicit Wrapper(ComPtr<Interface> real) : real_(std::move(real)) {}
+  virtual ~Wrapper() = default;
 
   Wrapper(const Wrapper&) = delete;
   Wrapper& operator=(const Wrapper&) = delete;
@@ -144,7 +136,7 @@ class Wrapper : public Interface {
   }
 
  protected:
-  Interface* real_;
+  const ComPtr<Interface> real_;
 
  private:
   std::atomic<ULONG> ref_count_{1};
@@ -153,14 +145,9 @@ class Wrapper : public Interface {
 // Wraps a window's property store, or a .lnk's when `link` is set.
 class PropertyStoreWrapper final : public Wrapper<IPropertyStore> {
  public:
-  PropertyStoreWrapper(IPropertyStore* real, IShellLinkW* link)
-      : Wrapper(real), link_(link) {}
-
-  ~PropertyStoreWrapper() override {
-    if (link_) {
-      link_->Release();
-    }
-  }
+  explicit PropertyStoreWrapper(ComPtr<IPropertyStore> real,
+                                ComPtr<IShellLinkW> link = nullptr)
+      : Wrapper(std::move(real)), link_(std::move(link)) {}
 
   HRESULT STDMETHODCALLTYPE GetCount(DWORD* cProps) override {
     return real_->GetCount(cProps);
@@ -184,18 +171,18 @@ class PropertyStoreWrapper final : public Wrapper<IPropertyStore> {
       }
       PropVariantClear(pv);
     }
-    auto appid_pv = MakeAppIdVariant();
-    *pv = *appid_pv;
-    appid_pv->vt = VT_EMPTY;
-    return S_OK;
+    return CopyAppIdTo(pv);
   }
 
   HRESULT STDMETHODCALLTYPE SetValue(REFPROPERTYKEY key,
                                      REFPROPVARIANT propvar) override {
     if (IsEqualPropertyKey(key, PKEY_AppUserModel_ID) && !IsWebAppId(propvar) &&
         Maps()) {
-      auto pv = MakeAppIdVariant();
-      return real_->SetValue(key, *pv);
+      // The store only reads it, so this needs no copy of the ID.
+      PROPVARIANT pv{};
+      pv.vt = VT_LPWSTR;
+      pv.pwszVal = const_cast<wchar_t*>(GetCustomAppUserModelID().c_str());
+      return real_->SetValue(key, pv);
     }
     return real_->SetValue(key, propvar);
   }
@@ -203,9 +190,9 @@ class PropertyStoreWrapper final : public Wrapper<IPropertyStore> {
   HRESULT STDMETHODCALLTYPE Commit() override { return real_->Commit(); }
 
  private:
-  bool Maps() const { return !link_ || TargetsAppDir(link_); }
+  bool Maps() const { return !link_ || TargetsAppDir(link_.Get()); }
 
-  IShellLinkW* link_;
+  const ComPtr<IShellLinkW> link_;
 };
 
 // Chrome reaches a link's property store through IShellLink::QueryInterface
@@ -218,20 +205,14 @@ class ShellLinkWrapper final : public Wrapper<IShellLinkW> {
     if (!ppv || riid != IID_IPropertyStore) {
       return Wrapper::QueryInterface(riid, ppv);
     }
-    IPropertyStore* store = nullptr;
-    HRESULT hr = real_->QueryInterface(IID_PPV_ARGS(&store));
+    ComPtr<IPropertyStore> store;
+    const HRESULT hr = real_->QueryInterface(IID_PPV_ARGS(&store));
     if (FAILED(hr)) {
       *ppv = nullptr;
       return hr;
     }
-    real_->AddRef();
-    auto* wrapper = new (std::nothrow) PropertyStoreWrapper(store, real_);
-    if (!wrapper) {
-      real_->Release();
-      *ppv = store;
-      return hr;
-    }
-    *ppv = static_cast<IPropertyStore*>(wrapper);
+    *ppv = static_cast<IPropertyStore*>(
+        new PropertyStoreWrapper(std::move(store), real_));
     return hr;
   }
 
@@ -337,11 +318,13 @@ class DestinationListWrapper final : public Wrapper<ICustomDestinationList> {
   HRESULT STDMETHODCALLTYPE AbortList() override { return real_->AbortList(); }
 };
 
+// Replaces the object in `ppv` with a `T` around it, which takes over the
+// reference that came with it.
 template <typename T, typename Interface>
 void Wrap(void** ppv) {
-  if (auto* wrapper = new (std::nothrow) T(static_cast<Interface*>(*ppv))) {
-    *ppv = static_cast<Interface*>(wrapper);
-  }
+  ComPtr<Interface> real;
+  real.Attach(static_cast<Interface*>(*ppv));
+  *ppv = static_cast<Interface*>(new T(std::move(real)));
 }
 
 auto RawCoCreateInstance = CoCreateInstance;
@@ -379,11 +362,7 @@ HRESULT WINAPI MySHGetPropertyStoreForWindow(HWND hwnd,
   HRESULT hr = RawSHGetPropertyStoreForWindow(hwnd, riid, ppv);
   if (SUCCEEDED(hr) && ppv && *ppv && riid == IID_IPropertyStore) {
     if (IsChromeWindow(hwnd)) {
-      auto* wrapper = new (std::nothrow) PropertyStoreWrapper(
-          static_cast<IPropertyStore*>(*ppv), /*link=*/nullptr);
-      if (wrapper) {
-        *ppv = static_cast<IPropertyStore*>(wrapper);
-      }
+      Wrap<PropertyStoreWrapper, IPropertyStore>(ppv);
     }
   }
   return hr;
