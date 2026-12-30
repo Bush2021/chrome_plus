@@ -3,6 +3,7 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -14,6 +15,10 @@ const std::wstring& GetAppDir();
 // Compares as Windows compares file names and registry keys.
 bool EqualsIgnoreCase(std::wstring_view a, std::wstring_view b);
 bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part);
+
+// Returns the number that `text` is, or nothing when `text` has anything but
+// digits, is empty or doesn't fit.
+std::optional<int> ParseNumber(std::wstring_view text);
 
 std::wstring_view TrimSpaces(std::wstring_view text);
 // Splits `str` at each `delim`. With `enclosure`, also trims spaces and one

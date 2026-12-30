@@ -10,6 +10,8 @@ struct KeyCombo {
   UINT vk = 0;
   // `MOD_SHIFT`, `MOD_CONTROL`, `MOD_ALT` and `MOD_WIN`.
   UINT modifiers = 0;
+
+  bool operator==(const KeyCombo&) const = default;
 };
 
 // Reads text such as "Ctrl+Shift+A": modifiers and F1 to F24, a letter, digit

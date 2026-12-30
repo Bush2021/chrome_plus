@@ -2,8 +2,10 @@
 
 #include <windows.h>
 
+#include <climits>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -42,6 +44,20 @@ bool ContainsIgnoreCase(std::wstring_view text, std::wstring_view part) {
   return ::FindStringOrdinal(FIND_FROMSTART, text.data(),
                              static_cast<int>(text.size()), part.data(),
                              static_cast<int>(part.size()), TRUE) >= 0;
+}
+
+std::optional<int> ParseNumber(std::wstring_view text) {
+  if (text.empty()) {
+    return std::nullopt;
+  }
+  int number = 0;
+  for (const wchar_t c : text) {
+    if (c < L'0' || c > L'9' || number > (INT_MAX - 9) / 10) {
+      return std::nullopt;
+    }
+    number = number * 10 + (c - L'0');
+  }
+  return number;
 }
 
 std::wstring_view TrimSpaces(std::wstring_view text) {

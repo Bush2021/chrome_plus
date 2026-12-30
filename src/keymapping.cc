@@ -16,6 +16,7 @@
 #include "inputhook.h"
 #include "keycombo.h"
 #include "postkey.h"
+#include "utils.h"
 
 namespace {
 
@@ -41,23 +42,22 @@ KeyCombo translate_key;
 // press of the same key queued ahead of the injected one is still mapped.
 std::array<int, 256> pending_injected_downs = {};
 
-bool CheckModifiers(UINT modifiers) {
-  const bool shift_ok = !(modifiers & MOD_SHIFT) || IsKeyPressed(VK_SHIFT);
-  const bool ctrl_ok = !(modifiers & MOD_CONTROL) || IsKeyPressed(VK_CONTROL);
-  const bool alt_ok = !(modifiers & MOD_ALT) || IsKeyPressed(VK_MENU);
-  const bool win_ok =
-      !(modifiers & MOD_WIN) || IsKeyPressed(VK_LWIN) || IsKeyPressed(VK_RWIN);
-
-  const bool no_extra_shift =
-      (modifiers & MOD_SHIFT) || !IsKeyPressed(VK_SHIFT);
-  const bool no_extra_ctrl =
-      (modifiers & MOD_CONTROL) || !IsKeyPressed(VK_CONTROL);
-  const bool no_extra_alt = (modifiers & MOD_ALT) || !IsKeyPressed(VK_MENU);
-  const bool no_extra_win = (modifiers & MOD_WIN) ||
-                            (!IsKeyPressed(VK_LWIN) && !IsKeyPressed(VK_RWIN));
-
-  return shift_ok && ctrl_ok && alt_ok && win_ok && no_extra_shift &&
-         no_extra_ctrl && no_extra_alt && no_extra_win;
+// Returns `vk` with the modifiers that are down now.
+KeyCombo PressedCombo(WPARAM vk) {
+  KeyCombo pressed{.vk = static_cast<UINT>(vk)};
+  if (IsKeyPressed(VK_SHIFT)) {
+    pressed.modifiers |= MOD_SHIFT;
+  }
+  if (IsKeyPressed(VK_CONTROL)) {
+    pressed.modifiers |= MOD_CONTROL;
+  }
+  if (IsKeyPressed(VK_MENU)) {
+    pressed.modifiers |= MOD_ALT;
+  }
+  if (IsKeyPressed(VK_LWIN) || IsKeyPressed(VK_RWIN)) {
+    pressed.modifiers |= MOD_WIN;
+  }
+  return pressed;
 }
 
 struct ModifierKeys {
@@ -198,9 +198,9 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
+  const KeyCombo pressed = PressedCombo(wParam);
   for (const auto& mapping : key_mappings) {
-    if (wParam == mapping.source.vk &&
-        CheckModifiers(mapping.source.modifiers)) {
+    if (mapping.source == pressed) {
       if ((HIWORD(lParam) & KF_REPEAT) && !RepeatsWhileHeld(mapping)) {
         return true;
       }
@@ -244,7 +244,7 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
-  if (wParam != translate_key.vk || !CheckModifiers(translate_key.modifiers)) {
+  if (translate_key != PressedCombo(wParam)) {
     return false;
   }
 
@@ -258,17 +258,6 @@ bool TranslateKeyHandler(WPARAM wParam, LPARAM lParam) {
   translate_deadline_ticks = GetTickCount64() + kTranslateWaitMs;
   SetTimer(browser, kTranslateTimerId, kTranslatePollMs, TranslateTimerProc);
   return true;
-}
-
-int ParseCommand(std::wstring_view str) {
-  int result = 0;
-  for (const wchar_t c : str) {
-    if (c < L'0' || c > L'9') {
-      return 0;
-    }
-    result = result * 10 + (c - L'0');
-  }
-  return result;
 }
 
 void InitKeyMapping() {
@@ -287,7 +276,7 @@ void InitKeyMapping() {
     if (target.starts_with(L"command:")) {
       std::wstring_view command_str = target;
       command_str.remove_prefix(8);
-      mapping.target_command = ParseCommand(command_str);
+      mapping.target_command = ParseNumber(command_str).value_or(0);
       if (mapping.target_command == 0) {
         DebugLog("Key mapping {}={}: not a command ID, skipped", source,
                  target);
