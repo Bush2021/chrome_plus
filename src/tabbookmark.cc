@@ -15,7 +15,10 @@
 #include "inputhook.h"
 #include "postkey.h"
 #include "tabstrip.h"
-#include "uia.h"
+#include "uia_bookmark.h"
+#include "uia_log.h"
+#include "uia_omnibox.h"
+#include "uia_tabs.h"
 
 namespace {
 

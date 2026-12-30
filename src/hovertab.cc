@@ -8,7 +8,7 @@
 #include "config.h"
 #include "debuglog.h"
 #include "inputhook.h"
-#include "uia.h"
+#include "uia_tabs.h"
 
 namespace {
 
