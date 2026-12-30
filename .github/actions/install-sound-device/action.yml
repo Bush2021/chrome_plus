@@ -1,0 +1,31 @@
+name: Install Sound Device
+description: Installs a virtual speaker, since the x64 runners have no sound device
+
+runs:
+  using: composite
+  steps:
+    - shell: pwsh
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        function Get-Release($repo, $tag, $file, $sha256) {
+          $zip = Join-Path $env:RUNNER_TEMP $file
+          gh release download $tag --repo $repo --pattern $file --output $zip
+          if ((Get-FileHash $zip).Hash -ne $sha256) { throw "$file has changed." }
+          $dir = Join-Path $env:RUNNER_TEMP ([IO.Path]::GetFileNameWithoutExtension($file))
+          Expand-Archive $zip $dir
+          $dir
+        }
+        $driver = Get-Release VirtualDrivers/Virtual-Audio-Driver 25.7.14 Virtual.Audio.Driver.Signed.-.25.7.14.zip dd10560994de65a7e587fb8b93c0d7e9838292d9c3566a0976c2786d727292bd
+        $nefcon = Get-Release nefarius/nefcon v1.21.1 nefcon_v1.21.1.zip 28292f4b1417484db6ad23c47ffc18ea99d3de3bdb3bbbe60c8ed11703a3780a
+        $inf = (Get-ChildItem $driver -Recurse -Filter VirtualAudioDriver.inf).FullName
+        # Without this, Windows asks whether to trust the publisher.
+        $signer = Join-Path $env:RUNNER_TEMP driver.cer
+        (Get-AuthenticodeSignature ([IO.Path]::ChangeExtension($inf, 'cat'))).SignerCertificate | Export-Certificate -FilePath $signer | Out-Null
+        Import-Certificate $signer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher | Out-Null
+        Start-Process "$nefcon\x64\nefconw.exe" install, "`"$inf`"", ROOT\VirtualAudioDriver -Wait
+        foreach ($attempt in 1..30) {
+          if (Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue) { exit 0 }
+          Start-Sleep 1
+        }
+        throw 'The speaker is missing.'

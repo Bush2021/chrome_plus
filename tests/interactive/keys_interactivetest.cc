@@ -22,9 +22,11 @@ namespace {
 using KeysTest = InteractiveTest;
 using Microsoft::WRL::ComPtr;
 
-// Whether each of Chrome's sounds is muted in the volume mixer, or nothing when
-// this computer has no sound device.
-std::optional<std::vector<bool>> MutedSounds(const TestChrome& chrome) {
+using Volumes = std::vector<ComPtr<ISimpleAudioVolume>>;
+
+// Chrome's sounds in the volume mixer, or nothing when this computer has no
+// sound device.
+std::optional<Volumes> Sounds(const TestChrome& chrome) {
   ComPtr<IMMDeviceEnumerator> devices;
   ComPtr<IMMDevice> device;
   ComPtr<IAudioSessionManager2> manager;
@@ -40,18 +42,32 @@ std::optional<std::vector<bool>> MutedSounds(const TestChrome& chrome) {
     return std::nullopt;
   }
   const std::vector<ChromeProcess> processes = chrome.Processes();
-  std::vector<bool> muted;
+  Volumes sounds;
   for (int i = 0; i < count; ++i) {
     ComPtr<IAudioSessionControl> session;
     ComPtr<IAudioSessionControl2> session2;
     ComPtr<ISimpleAudioVolume> volume;
     DWORD pid = 0;
-    BOOL mute = FALSE;
     if (SUCCEEDED(sessions->GetSession(i, &session)) &&
         SUCCEEDED(session.As(&session2)) && SUCCEEDED(session.As(&volume)) &&
         SUCCEEDED(session2->GetProcessId(&pid)) &&
-        std::ranges::contains(processes, pid, &ChromeProcess::pid) &&
-        SUCCEEDED(volume->GetMute(&mute))) {
+        std::ranges::contains(processes, pid, &ChromeProcess::pid)) {
+      sounds.push_back(volume);
+    }
+  }
+  return sounds;
+}
+
+// Whether each of Chrome's sounds is muted.
+std::optional<std::vector<bool>> MutedSounds(const TestChrome& chrome) {
+  const std::optional<Volumes> sounds = Sounds(chrome);
+  if (!sounds) {
+    return std::nullopt;
+  }
+  std::vector<bool> muted;
+  for (const ComPtr<ISimpleAudioVolume>& sound : *sounds) {
+    BOOL mute = FALSE;
+    if (SUCCEEDED(sound->GetMute(&mute))) {
       muted.push_back(mute);
     }
   }
@@ -171,6 +187,23 @@ TEST_F(KeysTest, BossKeyMutesChromeOnlyWhileHidden) {
   EXPECT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{true}; }));
   Press(VK_F9);
   EXPECT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{false}; }));
+}
+
+TEST_F(KeysTest, BossKeyKeepsAMutedChromeMuted) {
+  StartWithUrls(L"boss_key=F9\r\n", {SoundPage()}, kAllowSound);
+  if (!MutedSounds(*chrome_)) {
+    GTEST_SKIP() << "This computer has no sound device.";
+  }
+  using Muted = std::vector<bool>;
+  ASSERT_TRUE(WaitUntil([&] { return MutedSounds(*chrome_) == Muted{false}; }));
+  // As a person does in the volume mixer.
+  ASSERT_EQ(Sounds(*chrome_)->front()->SetMute(TRUE, nullptr), S_OK);
+  Press(VK_F9);
+  ASSERT_TRUE(WaitUntil([&] { return !::IsWindowVisible(window_); }));
+  Press(VK_F9);
+  ASSERT_TRUE(WaitUntil([&] { return ::IsWindowVisible(window_); }));
+  std::this_thread::sleep_for(1s);
+  EXPECT_EQ(MutedSounds(*chrome_), Muted{true});
 }
 
 TEST_F(KeysTest, BossKeyLeavesTheSoundOfAnotherChromeOn) {
