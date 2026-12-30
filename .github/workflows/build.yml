@@ -190,8 +190,102 @@ jobs:
           path: ${{ runner.temp }}\test-artifacts
           if-no-files-found: ignore
 
+  # Edge, and programs that many people have in their Chrome.
+  test_programs:
+    needs: build
+    name: test_programs
+    runs-on: windows-2025
+    timeout-minutes: 20
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download Tests
+        uses: actions/download-artifact@v8
+        with:
+          name: tests-x64
+          path: ${{ runner.temp }}\tests
+
+      - name: Get Edge Test
+        uses: actions/checkout@v7
+        with:
+          repository: Bush2021/setdll
+          ref: main-next
+          path: setdll
+
+      - name: Test with Edge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo Bush2021/setdll --pattern setdll-*.7z --dir $env:RUNNER_TEMP
+          7z x "$env:RUNNER_TEMP\setdll-*.7z" "-o$env:RUNNER_TEMP\setdll"
+          setdll\tests\edge.ps1 -Setdll "$env:RUNNER_TEMP\setdll" -ChromePlus "$env:RUNNER_TEMP\tests\version.dll"
+
+      - name: Install Weasel
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP weasel.exe
+          gh release download 0.18.0 --repo rime/weasel --pattern weasel-0.18.0.0-installer.exe --output $setup
+          if ((Get-FileHash $setup).Hash -ne 'f2eebdc008df4516a3392fb581885974a1af4a66aef8609bbdc9f7910b9943a8') { throw 'The installer has changed.' }
+          # -Wait would also wait for the server that it starts.
+          (Start-Process $setup /S -PassThru).WaitForExit()
+          # Makes it the first input method, which a new window starts with.
+          $weasel = '0804:{A3F4CDED-B1E9-41EE-9CA6-7B4D0DE6CB0A}{3D02CAB6-2B8E-4781-BA20-1C9267529467}'
+          $languages = New-WinUserLanguageList zh-Hans-CN
+          $languages[0].InputMethodTips.Clear()
+          $languages[0].InputMethodTips.Add($weasel)
+          $languages.Add('en-US')
+          Set-WinUserLanguageList $languages -Force
+          Set-WinDefaultInputMethodOverride -InputTip $weasel
+
+      - name: Test with Weasel
+        if: always()
+        env: &programs_env
+          CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome\Application
+          CHROME_PLUS_INTERACTIVE: '1'
+          CHROME_PLUS_TEST_ARTIFACTS: ${{ runner.temp }}\test-artifacts
+        run: |
+          $env:CHROME_PLUS_TEST_PROGRAM = 'Weasel'
+          & "$env:RUNNER_TEMP\tests\chrome_plus_interactive_tests.exe" --gtest_filter=ProgramsTest.Weasel
+          exit $LASTEXITCODE
+
+      - name: Install MacType
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP mactype.exe
+          gh release download v1.2025.6.9 --repo snowie2000/mactype --pattern MacTypeInstaller_2025.6.9.exe --output $setup
+          if ((Get-FileHash $setup).Hash -ne '66678f5535c2e2aa24d20d538612cf340acf9113b63579f722404e4ece9dd0de') { throw 'The installer has changed.' }
+          Start-Process $setup /VERYSILENT, /SUPPRESSMSGBOXES, /NORESTART -Wait
+          # What its wizard sets for the registry mode. The path can't have a
+          # space.
+          $windows = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Windows'
+          $folder = (New-Object -ComObject Scripting.FileSystemObject).GetFolder("$env:ProgramFiles\MacType").ShortPath
+          Set-ItemProperty $windows AppInit_DLLs "$folder\MacType64.dll"
+          Set-ItemProperty $windows LoadAppInit_DLLs 1
+          Set-ItemProperty $windows RequireSignedAppInit_DLLs 0
+
+      - name: Test with MacType
+        if: always()
+        env: *programs_env
+        run: |
+          $env:CHROME_PLUS_TEST_PROGRAM = 'MacType'
+          & "$env:RUNNER_TEMP\tests\chrome_plus_interactive_tests.exe" --gtest_filter=ProgramsTest.MacType
+          exit $LASTEXITCODE
+
+      - name: Upload Test Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-artifacts-programs
+          path: ${{ runner.temp }}\test-artifacts
+          if-no-files-found: ignore
+
   create_pr:
-    needs: [build, test]
+    needs: [build, test, test_programs]
     runs-on: ubuntu-slim
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.version != ''
 
