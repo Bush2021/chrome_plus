@@ -73,17 +73,24 @@ bool TypeCondition(IUIAutomation* automation,
          out.get();
 }
 
+bool TextCondition(IUIAutomation* automation,
+                   PROPERTYID property,
+                   std::wstring_view text,
+                   Com<IUIAutomationCondition>& out) {
+  VARIANT value{};
+  value.vt = VT_BSTR;
+  value.bstrVal =
+      ::SysAllocStringLen(text.data(), static_cast<UINT>(text.size()));
+  const HRESULT created =
+      automation->CreatePropertyCondition(property, value, &out);
+  ::VariantClear(&value);
+  return SUCCEEDED(created) && out.get();
+}
+
 bool ClassCondition(IUIAutomation* automation,
                     std::wstring_view class_name,
                     Com<IUIAutomationCondition>& out) {
-  VARIANT value{};
-  value.vt = VT_BSTR;
-  value.bstrVal = ::SysAllocStringLen(class_name.data(),
-                                      static_cast<UINT>(class_name.size()));
-  const HRESULT created =
-      automation->CreatePropertyCondition(UIA_ClassNamePropertyId, value, &out);
-  ::VariantClear(&value);
-  return SUCCEEDED(created) && out.get();
+  return TextCondition(automation, UIA_ClassNamePropertyId, class_name, out);
 }
 
 INPUT MouseInput(DWORD flags, LONG data = 0) {
@@ -279,6 +286,23 @@ std::vector<RECT> ChromeUi::FindByClass(HWND window,
   return rects;
 }
 
+std::optional<RECT> ChromeUi::FindById(HWND window,
+                                       std::wstring_view id) const {
+  Com<IUIAutomationElement> root;
+  Com<IUIAutomationCondition> condition;
+  Com<IUIAutomationElement> element;
+  RECT rect;
+  if (!automation_ ||
+      !TextCondition(automation_, UIA_AutomationIdPropertyId, id, condition) ||
+      FAILED(automation_->ElementFromHandle(window, &root)) || !root.get() ||
+      FAILED(
+          root->FindFirst(TreeScope_Descendants, condition.get(), &element)) ||
+      !element.get() || FAILED(element->get_CurrentBoundingRectangle(&rect))) {
+    return std::nullopt;
+  }
+  return rect;
+}
+
 std::wstring ChromeUi::FieldText(HWND window,
                                  std::wstring_view class_name) const {
   Com<IUIAutomationElement> root;
@@ -300,6 +324,15 @@ std::wstring ChromeUi::FocusedText() const {
     return {};
   }
   return Value(focused.get());
+}
+
+std::wstring ChromeUi::FocusedName() const {
+  Com<IUIAutomationElement> focused;
+  if (!automation_ || FAILED(automation_->GetFocusedElement(&focused)) ||
+      !focused.get()) {
+    return {};
+  }
+  return Name(focused.get());
 }
 
 bool ChromeUi::MenuOpen(DWORD pid, HWND main) const {

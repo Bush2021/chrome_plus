@@ -1,11 +1,7 @@
 #include <windows.h>
 
-#include <propkey.h>
-#include <psapi.h>
 #include <shellapi.h>
-#include <shobjidl.h>
 #include <wincrypt.h>
-#include <wrl/client.h>
 
 #include <algorithm>
 #include <chrono>
@@ -54,20 +50,6 @@ std::string FromBase64(const std::string& text) {
   return bytes;
 }
 
-std::wstring AppUserModelId(HWND window) {
-  Microsoft::WRL::ComPtr<IPropertyStore> store;
-  PROPVARIANT value;
-  ::PropVariantInit(&value);
-  std::wstring id;
-  if (SUCCEEDED(::SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&store))) &&
-      SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &value)) &&
-      value.vt == VT_LPWSTR) {
-    id = value.pwszVal;
-  }
-  ::PropVariantClear(&value);
-  return id;
-}
-
 std::optional<bool> IsWin32kBlocked(DWORD pid) {
   Handle process(::OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, pid));
   PROCESS_MITIGATION_SYSTEM_CALL_DISABLE_POLICY policy{};
@@ -77,30 +59,6 @@ std::optional<bool> IsWin32kBlocked(DWORD pid) {
     return std::nullopt;
   }
   return policy.DisallowWin32kSystemCalls != 0;
-}
-
-// The files called `name` that `pid` has loaded.
-std::vector<std::filesystem::path> LoadedModules(DWORD pid,
-                                                 std::wstring_view name) {
-  Handle process(
-      ::OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid));
-  HMODULE modules[1024];
-  DWORD size = 0;
-  std::vector<std::filesystem::path> paths;
-  if (!process.get() ||
-      !::EnumProcessModules(process.get(), modules, sizeof(modules), &size)) {
-    return paths;
-  }
-  for (size_t i = 0; i < std::min<size_t>(size / sizeof(HMODULE), 1024); ++i) {
-    wchar_t path[MAX_PATH]{};
-    ::GetModuleFileNameExW(process.get(), modules[i], path, MAX_PATH);
-    const std::filesystem::path module = path;
-    if (::_wcsicmp(module.filename().c_str(), std::wstring(name).c_str()) ==
-        0) {
-      paths.push_back(module);
-    }
-  }
-  return paths;
 }
 
 // Makes `exe` import the first function of `dll`, as setdll does.
@@ -162,6 +120,31 @@ TEST(ExportsTest, HasTheFunctionsOfWindowsVersionDll) {
   for (const std::string& name : names) {
     EXPECT_TRUE(::GetProcAddress(ours, name.c_str())) << name;
   }
+
+  // What input methods and shell extensions, which Chrome loads, read of a
+  // file.
+  const std::filesystem::path file =
+      std::filesystem::path(path) / L"shell32.dll";
+  const auto description = [&](HMODULE dll) -> std::wstring {
+    const auto size = reinterpret_cast<decltype(&::GetFileVersionInfoSizeW)>(
+        ::GetProcAddress(dll, "GetFileVersionInfoSizeW"));
+    const auto read = reinterpret_cast<decltype(&::GetFileVersionInfoW)>(
+        ::GetProcAddress(dll, "GetFileVersionInfoW"));
+    const auto query = reinterpret_cast<decltype(&::VerQueryValueW)>(
+        ::GetProcAddress(dll, "VerQueryValueW"));
+    std::vector<BYTE> info(size(file.c_str(), nullptr));
+    void* value = nullptr;
+    UINT length = 0;
+    if (info.empty() ||
+        !read(file.c_str(), 0, static_cast<DWORD>(info.size()), info.data()) ||
+        !query(info.data(), LR"(\StringFileInfo\040904B0\OriginalFilename)",
+               &value, &length)) {
+      return {};
+    }
+    return static_cast<const wchar_t*>(value);
+  };
+  EXPECT_NE(description(ours), L"");
+  EXPECT_EQ(description(ours), description(windows));
 
   // This one has to find the DLL of Windows by itself.
   const auto install = [](HMODULE dll) {

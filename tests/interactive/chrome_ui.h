@@ -37,10 +37,13 @@ class ChromeUi {
   // The elements of `window` whose class is `class_name`, left to right.
   std::vector<RECT> FindByClass(HWND window,
                                 std::wstring_view class_name) const;
+  // The first element of `window` whose automation ID is `id`.
+  std::optional<RECT> FindById(HWND window, std::wstring_view id) const;
   // The text in the first field of `window` whose class is `class_name`.
   std::wstring FieldText(HWND window, std::wstring_view class_name) const;
-  // The text in the field that has the keyboard.
+  // The text in the field that has the keyboard, and the name of what has it.
   std::wstring FocusedText() const;
+  std::wstring FocusedName() const;
   // Whether a window of `pid` other than `main` shows a menu.
   bool MenuOpen(DWORD pid, HWND main) const;
   std::optional<RECT> FocusedRect() const;
