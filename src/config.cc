@@ -4,6 +4,7 @@
 
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ini.h"
@@ -49,6 +50,17 @@ int Config::ReadHoverTabDelay() const {
   return delay < 0 || delay > kMaxDelayMs ? kDefaultDelayMs : delay;
 }
 
+NewTabMode Config::ReadNewTabMode(std::wstring_view key) const {
+  switch (tabs_.GetInt(key, 0)) {
+    case 0:
+      return NewTabMode::kOff;
+    case 1:
+      return NewTabMode::kForeground;
+    default:
+      return NewTabMode::kBackground;
+  }
+}
+
 std::vector<std::wstring> Config::ReadNewTabNames() const {
   return StringSplit(tabs_.GetString(L"new_tab_disable_name"), L',', L"\"");
 }
@@ -56,7 +68,7 @@ std::vector<std::wstring> Config::ReadNewTabNames() const {
 std::vector<IniEntry> Config::ReadKeyMappings() {
   std::vector<IniEntry> mappings = IniSection(L"keymapping").entries();
   std::erase_if(mappings,
-                [](const IniEntry& mapping) { return mapping.second.empty(); });
+                [](const IniEntry& mapping) { return mapping.value.empty(); });
   return mappings;
 }
 

@@ -8,6 +8,13 @@
 
 #include "ini.h"
 
+// Where a page that would replace the one in the current tab opens instead.
+enum class NewTabMode {
+  kOff,
+  kForeground,
+  kBackground,
+};
+
 // What chrome++.ini sets, by the names it uses there.
 class Config {
  private:
@@ -39,8 +46,8 @@ class Config {
       tabs_.GetBool(L"wheel_tab_when_press_rbutton", true);
   bool hover_tab = tabs_.GetBool(L"hover_tab", false);
   int hover_tab_delay = ReadHoverTabDelay();
-  int open_url_new_tab = tabs_.GetInt(L"open_url_new_tab", 0);
-  int open_bookmark_new_tab = tabs_.GetInt(L"open_bookmark_new_tab", 0);
+  NewTabMode open_url_new_tab = ReadNewTabMode(L"open_url_new_tab");
+  NewTabMode open_bookmark_new_tab = ReadNewTabMode(L"open_bookmark_new_tab");
   bool new_tab_disable = tabs_.GetBool(L"new_tab_disable", true);
   std::vector<std::wstring> new_tab_disable_name = ReadNewTabNames();
 
@@ -51,6 +58,7 @@ class Config {
   std::optional<std::wstring> ReadDir(std::wstring_view key,
                                       const wchar_t* default_name) const;
   int ReadHoverTabDelay() const;
+  NewTabMode ReadNewTabMode(std::wstring_view key) const;
   std::vector<std::wstring> ReadNewTabNames() const;
   static std::vector<IniEntry> ReadKeyMappings();
 };

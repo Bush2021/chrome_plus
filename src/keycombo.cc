@@ -5,23 +5,27 @@
 #include <algorithm>
 #include <cwctype>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
-#include <utility>
 
 #include "utils.h"
 
 namespace {
 
-// Modifier keys mapping
-constexpr std::pair<std::wstring_view, UINT> kModifierKeys[] = {
+struct NamedKey {
+  std::wstring_view name;
+  // A virtual-key code or, for a modifier, its `MOD_` flag.
+  UINT code;
+};
+
+constexpr NamedKey kModifierKeys[] = {
     {L"shift", MOD_SHIFT},     {L"ctrl", MOD_CONTROL},
     {L"control", MOD_CONTROL},  // alias
     {L"alt", MOD_ALT},         {L"win", MOD_WIN},
 };
 
-// Special virtual keys mapping
-constexpr std::pair<std::wstring_view, UINT> kSpecialKeys[] = {
+constexpr NamedKey kSpecialKeys[] = {
     // Arrow keys
     {L"left", VK_LEFT},
     {L"right", VK_RIGHT},
@@ -56,13 +60,11 @@ constexpr std::pair<std::wstring_view, UINT> kSpecialKeys[] = {
     {L"pgdn", VK_NEXT},  // alias
 };
 
-template <size_t N>
-std::optional<UINT> FindInKeyMap(
-    std::wstring_view key,
-    const std::pair<std::wstring_view, UINT> (&map)[N]) {
-  for (const auto& [name, code] : map) {
-    if (EqualsIgnoreCase(key, name))
-      return code;
+std::optional<UINT> FindNamedKey(std::wstring_view text,
+                                 std::span<const NamedKey> keys) {
+  for (const NamedKey& key : keys) {
+    if (EqualsIgnoreCase(text, key.name))
+      return key.code;
   }
   return std::nullopt;
 }
@@ -115,11 +117,11 @@ std::optional<KeyCombo> ParseKeyCombo(std::wstring_view text) {
     const std::wstring_view key = TrimSpaces(part);
     if (key.empty())
       continue;
-    if (const auto modifier = FindInKeyMap(key, kModifierKeys)) {
+    if (const auto modifier = FindNamedKey(key, kModifierKeys)) {
       combo.modifiers |= *modifier;
       continue;
     }
-    std::optional<UINT> vk = FindInKeyMap(key, kSpecialKeys);
+    std::optional<UINT> vk = FindNamedKey(key, kSpecialKeys);
     if (!vk)
       vk = ParseFunctionKey(key);
     if (!vk)

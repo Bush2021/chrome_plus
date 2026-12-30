@@ -148,7 +148,7 @@ void InstallInputHooks() {
   }
   // This one runs for every message, and only bookmarks need it
   // (`HoldKeysForMouse`).
-  if (GetConfig().open_bookmark_new_tab == 0) {
+  if (GetConfig().open_bookmark_new_tab == NewTabMode::kOff) {
     return;
   }
   message_hook = SetWindowsHookEx(WH_GETMESSAGE, GetMessageProc,

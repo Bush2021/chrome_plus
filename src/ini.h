@@ -3,7 +3,6 @@
 
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 const std::wstring& GetIniPath();
@@ -11,7 +10,10 @@ const std::wstring& GetIniPath();
 std::vector<std::wstring> GetIniLines(const wchar_t* section,
                                       const std::wstring& path = GetIniPath());
 
-using IniEntry = std::pair<std::wstring, std::wstring>;
+struct IniEntry {
+  std::wstring key;
+  std::wstring value;
+};
 
 // One section of chrome++.ini. Windows opens and reads the whole file for each
 // value that it is asked for, so this reads the section once.

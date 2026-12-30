@@ -320,7 +320,7 @@ bool HandleDrag(const Press& press, POINT pt) {
   if (!IsPastDragDistance(press.point, pt, WindowFromPoint(pt))) {
     return false;
   }
-  if (GetConfig().open_bookmark_new_tab != 0) {
+  if (GetConfig().open_bookmark_new_tab != NewTabMode::kOff) {
     LogPassedBookmark(pt, L"a drag from " + PointText(press.point));
   }
   return true;
@@ -328,8 +328,9 @@ bool HandleDrag(const Press& press, POINT pt) {
 
 // Open bookmarks in a new tab.
 bool HandleBookmark(POINT pt) {
-  const int mode = GetConfig().open_bookmark_new_tab;
-  if (IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT) || mode == 0) {
+  const NewTabMode mode = GetConfig().open_bookmark_new_tab;
+  if (mode == NewTabMode::kOff || IsKeyPressed(VK_CONTROL) ||
+      IsKeyPressed(VK_SHIFT)) {
     return false;
   }
 
@@ -347,7 +348,7 @@ bool HandleBookmark(POINT pt) {
   // Chrome opens it in a background tab with Ctrl held, and in front with Shift
   // held too (`DispositionFromClick` in
   // ui/base/window_open_disposition_utils.cc).
-  const bool in_front = mode == 1;
+  const bool in_front = mode == NewTabMode::kForeground;
   HoldKeysForMouse(in_front ? MK_CONTROL | MK_SHIFT : MK_CONTROL);
   DebugLog("Bookmark at {}: made it a {}click", pt,
            in_front ? L"Ctrl+Shift+" : L"Ctrl+");
@@ -505,10 +506,11 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
 }
 
 bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
-  const int mode = GetConfig().open_url_new_tab;
+  const NewTabMode mode = GetConfig().open_url_new_tab;
   // With one of these keys, Enter opens a new window or tab, or adds `.com`.
-  if (mode == 0 || wParam != VK_RETURN || IsKeyPressed(VK_MENU) ||
-      IsKeyPressed(VK_CONTROL) || IsKeyPressed(VK_SHIFT)) {
+  if (mode == NewTabMode::kOff || wParam != VK_RETURN ||
+      IsKeyPressed(VK_MENU) || IsKeyPressed(VK_CONTROL) ||
+      IsKeyPressed(VK_SHIFT)) {
     return false;
   }
 
@@ -527,9 +529,10 @@ bool HandleOpenUrlNewTab(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
-  PostKey(VK_RETURN, mode == 1 ? MOD_ALT : MOD_SHIFT | MOD_ALT);
+  const bool in_front = mode == NewTabMode::kForeground;
+  PostKey(VK_RETURN, in_front ? MOD_ALT : MOD_SHIFT | MOD_ALT);
   DebugLog("Enter in the address bar: sent {}",
-           mode == 1 ? L"Alt+Enter" : L"Shift+Alt+Enter");
+           in_front ? L"Alt+Enter" : L"Shift+Alt+Enter");
   return true;
 }
 

@@ -51,7 +51,9 @@ IniSection::IniSection(const wchar_t* name, const std::wstring& path) {
     }
     const std::wstring_view key = TrimSpaces(entry.substr(0, equals));
     if (!key.empty()) {
-      entries_.emplace_back(key, TrimSpaces(entry.substr(equals + 1)));
+      entries_.push_back(
+          {.key = std::wstring(key),
+           .value = std::wstring(TrimSpaces(entry.substr(equals + 1)))});
     }
   }
 }
@@ -59,9 +61,9 @@ IniSection::IniSection(const wchar_t* name, const std::wstring& path) {
 const std::wstring* IniSection::Find(std::wstring_view key) const {
   const auto entry =
       std::ranges::find_if(entries_, [key](const IniEntry& candidate) {
-        return EqualsIgnoreCase(candidate.first, key);
+        return EqualsIgnoreCase(candidate.key, key);
       });
-  return entry == entries_.end() ? nullptr : &entry->second;
+  return entry == entries_.end() ? nullptr : &entry->value;
 }
 
 std::wstring IniSection::GetString(std::wstring_view key) const {
