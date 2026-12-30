@@ -189,7 +189,7 @@ jobs:
             setdll.7z
 
       - name: Create Release
-        uses: softprops/action-gh-release@v3.0.3
+        uses: softprops/action-gh-release@v3.1.1
         with:
           token: ${{ secrets.TOKEN }}
           files: |
