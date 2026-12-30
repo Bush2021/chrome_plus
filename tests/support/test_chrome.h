@@ -111,6 +111,11 @@ class TestChrome {
   std::filesystem::path dir_;
 };
 
+// The ID that decides which taskbar group `window` is in.
+std::wstring AppUserModelId(HWND window);
+// The files called `name` that `pid` has loaded.
+std::vector<std::filesystem::path> LoadedModules(DWORD pid,
+                                                 std::wstring_view name);
 DWORD ExitCode(const Launched& launched);
 int LineCount(const std::filesystem::path& file);
 // The lines of `file` with trailing spaces removed.

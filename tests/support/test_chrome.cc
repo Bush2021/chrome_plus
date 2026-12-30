@@ -2,8 +2,13 @@
 
 #include <windows.h>
 
+#include <propkey.h>
+#include <psapi.h>
+#include <shellapi.h>
+#include <shobjidl.h>
 #include <tlhelp32.h>
 #include <winternl.h>
+#include <wrl/client.h>
 
 #include <algorithm>
 #include <cstring>
@@ -434,6 +439,42 @@ std::vector<fs::path> TestChrome::CrashDumps() const {
 
 std::string TestChrome::DebugLog() const {
   return ReadAll(app() / L"Chrome++_Debug.log");
+}
+
+std::wstring AppUserModelId(HWND window) {
+  Microsoft::WRL::ComPtr<IPropertyStore> store;
+  PROPVARIANT value;
+  ::PropVariantInit(&value);
+  std::wstring id;
+  if (SUCCEEDED(::SHGetPropertyStoreForWindow(window, IID_PPV_ARGS(&store))) &&
+      SUCCEEDED(store->GetValue(PKEY_AppUserModel_ID, &value)) &&
+      value.vt == VT_LPWSTR) {
+    id = value.pwszVal;
+  }
+  ::PropVariantClear(&value);
+  return id;
+}
+
+std::vector<fs::path> LoadedModules(DWORD pid, std::wstring_view name) {
+  Handle process(
+      ::OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_VM_READ, FALSE, pid));
+  HMODULE modules[1024];
+  DWORD size = 0;
+  std::vector<fs::path> paths;
+  if (!process.get() ||
+      !::EnumProcessModules(process.get(), modules, sizeof(modules), &size)) {
+    return paths;
+  }
+  for (size_t i = 0; i < std::min<size_t>(size / sizeof(HMODULE), 1024); ++i) {
+    wchar_t path[MAX_PATH]{};
+    ::GetModuleFileNameExW(process.get(), modules[i], path, MAX_PATH);
+    const fs::path module = path;
+    if (::_wcsicmp(module.filename().c_str(), std::wstring(name).c_str()) ==
+        0) {
+      paths.push_back(module);
+    }
+  }
+  return paths;
 }
 
 DWORD ExitCode(const Launched& launched) {
