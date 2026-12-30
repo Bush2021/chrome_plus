@@ -86,18 +86,22 @@ std::optional<UINT> ParseFunctionKey(std::wstring_view key) {
   return std::nullopt;
 }
 
-// Parse single character key (A-Z, 0-9, symbols)
+// Parse single character key (letters, digits, symbols)
 std::optional<UINT> ParseCharacterKey(std::wstring_view key) {
   if (key.size() != 1)
     return std::nullopt;
 
-  wchar_t ch = key[0];
-  if (std::iswalnum(ch))
+  // The code of a key is its character only from A to Z and from 0 to 9.
+  const wchar_t ch = key[0];
+  const bool is_letter = std::iswalnum(ch);
+  if (ch < 0x80 && is_letter)
     return static_cast<UINT>(std::towupper(ch));
 
-  // For other characters, use `VkKeyScan`
-  SHORT scan = ::VkKeyScanW(ch);
-  if (scan != -1)
+  // The keyboard layout tells which key types any other one. A letter that
+  // takes AltGr has no key of its own: Polish "Ctrl+ą" would be Ctrl+A.
+  constexpr BYTE kCtrlOrAlt = 2 | 4;
+  const SHORT scan = ::VkKeyScanW(ch);
+  if (scan != -1 && !(is_letter && (HIBYTE(scan) & kCtrlOrAlt)))
     return LOBYTE(scan);
 
   return std::nullopt;
