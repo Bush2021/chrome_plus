@@ -91,8 +91,7 @@ std::optional<std::wstring> GetSessionKey(IAudioSessionControl2* session2) {
 
 void ProcessAudioSession(IAudioSessionControl* session,
                          const std::vector<DWORD>& pids,
-                         bool set_mute,
-                         bool save_mute_state) {
+                         bool mute) {
   ComPtr<IAudioSessionControl2> session2;
   if (FAILED(session->QueryInterface(IID_PPV_ARGS(&session2)))) {
     return;
@@ -112,16 +111,13 @@ void ProcessAudioSession(IAudioSessionControl* session,
     return;
   }
 
-  auto session_key = GetSessionKey(session2.Get());
+  const auto session_key = GetSessionKey(session2.Get());
 
-  if (save_mute_state && session_key) {
+  if (mute) {
     BOOL is_muted = FALSE;
-    if (SUCCEEDED(volume->GetMute(&is_muted)) && is_muted) {
+    if (session_key && SUCCEEDED(volume->GetMute(&is_muted)) && is_muted) {
       muted_sessions.push_back(*session_key);
     }
-  }
-
-  if (set_mute) {
     volume->SetMute(TRUE, nullptr);
   } else if (!session_key ||
              !std::ranges::contains(muted_sessions, *session_key)) {
@@ -129,9 +125,9 @@ void ProcessAudioSession(IAudioSessionControl* session,
   }
 }
 
-void MuteProcess(const std::vector<DWORD>& pids,
-                 bool set_mute,
-                 bool save_mute_state = false) {
+// Mutes the sound of `pids`, or takes that back. What was muted before stays
+// muted.
+void SetMuted(const std::vector<DWORD>& pids, bool mute) {
   ComInitializer com;
   if (!com.IsInitialized()) {
     return;
@@ -169,7 +165,7 @@ void MuteProcess(const std::vector<DWORD>& pids,
   for (int i = 0; i < session_count; ++i) {
     ComPtr<IAudioSessionControl> session;
     if (SUCCEEDED(session_enumerator->GetSession(i, &session)) && session) {
-      ProcessAudioSession(session.Get(), pids, set_mute, save_mute_state);
+      ProcessAudioSession(session.Get(), pids, mute);
     }
   }
 }
@@ -179,7 +175,7 @@ void HideAndShow() {
   if (!is_hide) {
     muted_sessions.clear();
     EnumWindows(SearchChromeWindow, 0);
-    MuteProcess(chrome_pids, true, true);
+    SetMuted(chrome_pids, true);
     DebugLog("Boss key: hid {} windows", hwnd_list.size());
   } else {
     DebugLog("Boss key: showing {} windows", hwnd_list.size());
@@ -198,7 +194,7 @@ void HideAndShow() {
       SetActiveWindow(*r_iter);
     }
     hwnd_list.clear();
-    MuteProcess(chrome_pids, false);
+    SetMuted(chrome_pids, false);
     muted_sessions.clear();
   }
   is_hide = !is_hide;

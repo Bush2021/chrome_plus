@@ -100,13 +100,15 @@ std::vector<WORD> GetHeldKeys(UINT modifiers) {
   return keys;
 }
 
-void SendModifiers(const std::vector<WORD>& keys, bool key_up) {
+enum class KeyAction { kPress, kRelease };
+
+void SendModifiers(const std::vector<WORD>& keys, KeyAction action) {
   std::vector<INPUT> inputs;
   for (const WORD key : keys) {
     INPUT input = {};
     input.type = INPUT_KEYBOARD;
     input.ki.wVk = key;
-    input.ki.dwFlags = key_up ? KEYEVENTF_KEYUP : 0;
+    input.ki.dwFlags = action == KeyAction::kRelease ? KEYEVENTF_KEYUP : 0;
     if (key == VK_RCONTROL || key == VK_RMENU || key == VK_LWIN ||
         key == VK_RWIN) {
       input.ki.dwFlags |= KEYEVENTF_EXTENDEDKEY;
@@ -129,8 +131,8 @@ void SendMappedKey(const KeyMapping& mapping) {
   const std::vector<WORD> to_press =
       GetLeftKeys(mapping.target.modifiers & ~mapping.source.modifiers);
 
-  SendModifiers(to_release, true);
-  SendModifiers(to_press, false);
+  SendModifiers(to_release, KeyAction::kRelease);
+  SendModifiers(to_press, KeyAction::kPress);
 
   INPUT press = {};
   press.type = INPUT_KEYBOARD;
@@ -150,19 +152,19 @@ void SendMappedKey(const KeyMapping& mapping) {
   }
 
   // Release modifiers we pressed
-  SendModifiers(to_press, true);
+  SendModifiers(to_press, KeyAction::kRelease);
 
   // Restore modifiers we released
-  SendModifiers(to_release, false);
+  SendModifiers(to_release, KeyAction::kPress);
 }
 
 void ExecuteMappedCommand(const KeyMapping& mapping) {
   // For commands, we need to release source modifiers temporarily
   const std::vector<WORD> to_release = GetHeldKeys(mapping.source.modifiers);
 
-  SendModifiers(to_release, true);
+  SendModifiers(to_release, KeyAction::kRelease);
   ExecuteCommand(mapping.target_command);
-  SendModifiers(to_release, false);
+  SendModifiers(to_release, KeyAction::kPress);
 }
 
 // Whether holding the mapped key repeats what it does. Chrome repeats only
@@ -202,8 +204,7 @@ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
       if ((HIWORD(lParam) & KF_REPEAT) && !RepeatsWhileHeld(mapping)) {
         return true;
       }
-      DebugLog("Key mapping {}={}", mapping.entry->first,
-               mapping.entry->second);
+      DebugLog("Key mapping {}={}", mapping.entry->key, mapping.entry->value);
       if (mapping.target_command != 0) {
         ExecuteMappedCommand(mapping);
       } else {
@@ -272,7 +273,7 @@ int ParseCommand(std::wstring_view str) {
 
 void InitKeyMapping() {
   for (const IniEntry& entry : GetConfig().keymapping) {
-    const auto& [source, target] = entry;
+    const auto& [/*key=*/source, /*value=*/target] = entry;
     KeyMapping mapping{.entry = &entry};
 
     const std::optional<KeyCombo> source_keys = ParseKeyCombo(source);
