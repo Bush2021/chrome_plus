@@ -2,7 +2,6 @@
 
 #include <windows.h>
 
-#include <algorithm>
 #include <cwctype>
 #include <optional>
 #include <span>
@@ -71,21 +70,12 @@ std::optional<UINT> FindNamedKey(std::wstring_view text,
 
 // Parse function key (F1-F24)
 std::optional<UINT> ParseFunctionKey(std::wstring_view key) {
-  if (key.size() < 2 || (key[0] != L'F' && key[0] != L'f'))
+  if (!key.starts_with(L'F') && !key.starts_with(L'f'))
     return std::nullopt;
-
-  auto num_part = key.substr(1);
-  if (num_part.empty() || !std::ranges::all_of(num_part, ::iswdigit))
+  const int number = ParseNumber(key.substr(1)).value_or(0);
+  if (number < 1 || number > 24)
     return std::nullopt;
-
-  int fx = 0;
-  for (wchar_t c : num_part) {
-    fx = fx * 10 + (c - L'0');
-  }
-
-  if (fx >= 1 && fx <= 24)
-    return VK_F1 + fx - 1;
-  return std::nullopt;
+  return VK_F1 + number - 1;
 }
 
 // Parse single character key (letters, digits, symbols)

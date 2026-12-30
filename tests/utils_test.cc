@@ -2,12 +2,22 @@
 
 #include <windows.h>
 
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
 
 namespace {
+
+TEST(ParseNumberTest, ReadsOnlyWholeNumbers) {
+  EXPECT_EQ(ParseNumber(L"0"), 0);
+  EXPECT_EQ(ParseNumber(L"34030"), 34030);
+  for (const wchar_t* text : {L"", L"-1", L" 1", L"1a", L"0x10", L"\uFF11",
+                              L"4294967297", L"99999999999999999999"}) {
+    EXPECT_EQ(ParseNumber(text), std::nullopt) << text;
+  }
+}
 
 TEST(StringSplitTest, KeepsEmptyParts) {
   EXPECT_EQ(StringSplit(L"", L';'), std::vector<std::wstring>());

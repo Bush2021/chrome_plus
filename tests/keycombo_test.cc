@@ -13,10 +13,6 @@ void PrintTo(const KeyCombo& combo, std::ostream* out) {
   *out << "vk " << combo.vk << ", modifiers " << combo.modifiers;
 }
 
-bool operator==(const KeyCombo& a, const KeyCombo& b) {
-  return a.vk == b.vk && a.modifiers == b.modifiers;
-}
-
 namespace {
 
 std::vector<HKL> LoadedKeyboardLayouts() {
