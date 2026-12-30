@@ -52,3 +52,12 @@ HWND GetChromeRootWindowAt(POINT pt) {
   const HWND root = hwnd ? ::GetAncestor(hwnd, GA_ROOT) : nullptr;
   return root && IsChromeWindow(root) ? root : nullptr;
 }
+
+bool IsWindowFullScreen(HWND hwnd) {
+  RECT window_rect;
+  MONITORINFO monitor{.cbSize = sizeof(monitor)};
+  return ::GetWindowRect(hwnd, &window_rect) &&
+         ::GetMonitorInfoW(::MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                           &monitor) &&
+         ::EqualRect(&window_rect, &monitor.rcMonitor);
+}

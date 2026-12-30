@@ -155,7 +155,12 @@ add_library(chrome_plus SHARED
   src/postkey.cc
   src/tabbookmark.cc
   src/tabstrip.cc
-  src/uia.cc
+  src/uia_bookmark.cc
+  src/uia_log.cc
+  src/uia_omnibox.cc
+  src/uia_session.cc
+  src/uia_tabs.cc
+  src/uia_tree.cc
   src/update.cc
   src/upgradenotification.cc
   src/userdatadir.cc

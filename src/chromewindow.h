@@ -24,6 +24,7 @@ HWND GetTopWnd(HWND hwnd);
 [[nodiscard]] bool IsChromeWindow(HWND hwnd);
 // Returns nullptr when the window under `pt` is not part of Chrome.
 [[nodiscard]] HWND GetChromeRootWindowAt(POINT pt);
+[[nodiscard]] bool IsWindowFullScreen(HWND hwnd);
 // Runs the Chrome command `id` in the browser window that `hwnd` belongs to, or
 // in the one in front.
 void ExecuteCommand(int id, HWND hwnd = nullptr);
