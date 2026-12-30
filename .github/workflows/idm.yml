@@ -1,0 +1,68 @@
+name: IDM
+
+# IDM's download panel depends on how Chrome++ starts Chrome (#130). The trial
+# version is for 30 days on one computer, so this runs only after a change that
+# can matter to the panel.
+on:
+  push:
+    paths:
+      - ".github/workflows/idm.yml"
+      - "src/chrome*.cc"
+      - "src/command_line.cc"
+      - "src/portable.cc"
+      - "tests/interactive/idm/**"
+      - "tests/interactive/idm_interactivetest.cc"
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: test_idm
+    runs-on: windows-2025
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+        with:
+          submodules: 'true'
+
+      - name: Install Latest LLVM
+        uses: ./.github/actions/install-llvm
+
+      - name: Build Tests
+        run: .\build.cmd x64 release test norun
+
+      - name: Install IDM
+        run: |
+          $page = Invoke-WebRequest https://www.internetdownloadmanager.com/download.html
+          if ($page.Content -notmatch 'https://download\.internetdownloadmanager\.com/idman\w+\.exe') {
+            throw "No installer on IDM's download page."
+          }
+          $setup = Join-Path $env:RUNNER_TEMP idman.exe
+          Invoke-WebRequest $Matches[0] -OutFile $setup
+          $signature = Get-AuthenticodeSignature $setup
+          if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'O=Tonec Inc\.') {
+            throw "$($Matches[0]) isn't signed by Tonec."
+          }
+          Start-Process $setup /skipdlgs -Wait
+          $policy = 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist'
+          New-Item $policy -Force | New-ItemProperty -Name 1 -Value 'ngpampappnmepgilojfohadhhmbhlaek;https://clients2.google.com/service/update2/crx' | Out-Null
+
+      - name: Test Chrome++
+        env:
+          CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome\Application
+          CHROME_PLUS_INTERACTIVE: '1'
+          CHROME_PLUS_TEST_ARTIFACTS: ${{ runner.temp }}\test-artifacts
+          CHROME_PLUS_TEST_IDM_PAGE: http://127.0.0.1:8765/
+        run: |
+          Start-Process "${env:ProgramFiles(x86)}\Internet Download Manager\IDMan.exe" /onboot
+          Start-Process python '-m http.server 8765 --bind 127.0.0.1 --directory tests\interactive\idm'
+          build\ninja-x64\MinSizeRel\chrome_plus_interactive_tests.exe --gtest_filter=IdmTest.*
+
+      - name: Upload Test Artifacts
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-artifacts-idm
+          path: ${{ runner.temp }}\test-artifacts
+          if-no-files-found: ignore

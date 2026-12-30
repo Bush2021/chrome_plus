@@ -285,11 +285,13 @@ target_link_libraries(chrome_plus_browser_tests PRIVATE
 
 add_executable(chrome_plus_interactive_tests EXCLUDE_FROM_ALL
   tests/interactive/chrome_ui.cc
+  tests/interactive/idm_interactivetest.cc
   tests/interactive/interactive_test.cc
   tests/interactive/keys_interactivetest.cc
   tests/interactive/open_in_new_tab_interactivetest.cc
   tests/interactive/page_interactivetest.cc
   tests/interactive/policies_interactivetest.cc
+  tests/interactive/programs_interactivetest.cc
   tests/interactive/tabs_interactivetest.cc
   tests/interactive/window_interactivetest.cc
 )
