@@ -35,7 +35,7 @@ bool SelectTab(const TabHit& hit);
                                   const TabId& pressed,
                                   const TabId& released);
 // Call it when `tab` is about to close, so that later counts leave it out.
-void NoteClosingTab(const TabId& tab);
+void NoteClosingTab(const Tab& tab);
 [[nodiscard]] bool IsOnTabBar(POINT pt);
 [[nodiscard]] bool IsOnNewTab(HWND hwnd,
                               const std::vector<std::wstring>& extra_tab_names);

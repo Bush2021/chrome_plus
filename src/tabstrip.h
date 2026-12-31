@@ -28,7 +28,7 @@ struct TabClose {
   // How many tabs are open before it.
   int open_tabs = 0;
   // Null when the click closes nothing.
-  std::optional<TabId> tab;
+  std::optional<Tab> tab;
 };
 
 // The tabs closed by gestures that Chrome++ saw. Chrome keeps each in the strip
@@ -38,8 +38,9 @@ struct TabClose {
 // (`TabContainer::RemoveTab` in chrome/browser/ui/views/tabs/tab_container.cc)
 class ClosingTabs {
  public:
-  // Call it when `tab` is about to close.
-  void Add(const TabId& tab, ULONGLONG now);
+  // Call it when `tab` is about to close. If it is selected, Chrome deselects
+  // it only when it stays.
+  void Add(const Tab& tab, ULONGLONG now);
   // The tabs that stay in the window.
   [[nodiscard]] std::vector<Tab> Open(const TabStrip& strip, ULONGLONG now);
   [[nodiscard]] TabClose WhatCloses(const TabStrip& strip,
@@ -51,7 +52,7 @@ class ClosingTabs {
 
  private:
   struct ClosingTab {
-    TabId id;
+    Tab tab;
     ULONGLONG since = 0;
   };
 

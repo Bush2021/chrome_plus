@@ -29,32 +29,62 @@ std::vector<TabId> Ids(const std::vector<Tab>& tabs) {
 
 using TabIds = std::vector<TabId>;
 
+TabId Closed(const TabClose& close) {
+  return close.tab ? close.tab->id : TabId();
+}
+
 TEST(ClosingTabsTest, ATabThatSlidesOutIsNotOpen) {
   ClosingTabs closing;
-  closing.Add(kOne, 0);
+  closing.Add({kOne}, 0);
   EXPECT_EQ(Ids(closing.Open(Strip({kOne, kTwo}, kTwo), 100)), TabIds{kTwo});
 }
 
 TEST(ClosingTabsTest, ATabStillThereMuchLaterStayed) {
   ClosingTabs closing;
-  closing.Add(kOne, 0);
+  closing.Add({kOne}, 0);
   EXPECT_EQ(closing.Open(Strip({kOne, kTwo}, kTwo), 2001).size(), 2u);
 }
 
 // Chrome hasn't got to it yet, or its page asked the person to stay.
 TEST(ClosingTabsTest, TheOnlySelectedTabIsOpen) {
   ClosingTabs closing;
-  closing.Add(kTwo, 0);
+  closing.Add({kTwo, true}, 0);
   const TabStrip strip = Strip({kOne, kTwo}, kTwo);
   EXPECT_EQ(closing.Open(strip, 100).size(), 2u);
-  EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).tab, kTwo);
+  EXPECT_EQ(Closed(closing.WhatCloses(strip, kTwo, kTwo, 100)), kTwo);
+}
+
+// It is pinned and got Ctrl+W once. Chrome++ once closed the other tab when a
+// middle press on the pinned one ended there.
+TEST(ClosingTabsTest, ATabThatChromeDeselectedStayed) {
+  ClosingTabs closing;
+  closing.Add({kOne, true}, 0);
+  const TabStrip strip = Strip({kOne, kTwo}, kTwo);
+  EXPECT_FALSE(closing.WhatCloses(strip, kOne, kTwo, 100).tab);
+  EXPECT_FALSE(closing.IsClosing(kOne));
+  EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).open_tabs, 2);
+}
+
+// Chrome++ opens the new tab first, which deselects the last one.
+TEST(ClosingTabsTest, AReplacedTabIsNotOpen) {
+  ClosingTabs closing;
+  closing.Add({kOne, false}, 0);
+  EXPECT_EQ(Ids(closing.Open(Strip({kOne, kTwo}, kTwo), 100)), TabIds{kTwo});
+}
+
+TEST(ClosingTabsTest, AClosingTabThatLooksSelectedIsNotOpen) {
+  ClosingTabs closing;
+  closing.Add({kOne, true}, 0);
+  TabStrip strip = Strip({kOne, kTwo}, kTwo);
+  strip.tabs[0].selected = true;
+  EXPECT_EQ(Ids(closing.Open(strip, 100)), TabIds{kTwo});
 }
 
 // Each quick Ctrl+W leaves a tab that looks selected.
 TEST(ClosingTabsTest, OnlyTheLastOfSeveralSelectedTabsIsOpen) {
   ClosingTabs closing;
-  closing.Add(kThree, 0);
-  closing.Add(kTwo, 50);
+  closing.Add({kThree, true}, 0);
+  closing.Add({kTwo, true}, 50);
   TabStrip strip = Strip({kOne, kTwo, kThree}, kTwo);
   strip.tabs[2].selected = true;
   EXPECT_EQ(Ids(closing.Open(strip, 100)), (TabIds{kOne, kTwo}));
@@ -62,7 +92,7 @@ TEST(ClosingTabsTest, OnlyTheLastOfSeveralSelectedTabsIsOpen) {
 
 TEST(ClosingTabsTest, AClosingTabOfAnotherWindowIsNoneOfThisOne) {
   ClosingTabs closing;
-  closing.Add(kThree, 0);
+  closing.Add({kThree}, 0);
   EXPECT_EQ(closing.Open(Strip({kOne, kTwo}, kTwo), 100).size(), 2u);
   // It is still closing in its own window.
   EXPECT_EQ(Ids(closing.Open(Strip({kOne, kThree}, kOne), 100)), TabIds{kOne});
@@ -70,21 +100,21 @@ TEST(ClosingTabsTest, AClosingTabOfAnotherWindowIsNoneOfThisOne) {
 
 TEST(ClosingTabsTest, AClosingTabOfTheOldStripPassesTheClickOn) {
   ClosingTabs closing;
-  closing.Add(kOne, 0);
+  closing.Add({kOne}, 0);
   const TabStrip strip = Strip({kOne, kTwo}, kTwo);
   const TabClose close = closing.WhatCloses(strip, kOne, kOne, 100);
   EXPECT_EQ(close.open_tabs, 1);
-  EXPECT_EQ(close.tab, kTwo);
+  EXPECT_EQ(Closed(close), kTwo);
 }
 
 // Chrome once closed the last tab this way, on quick middle clicks.
 TEST(ClosingTabsTest, AClosingTabThatSlidAwayGivesTheClickToTheNext) {
   ClosingTabs closing;
-  closing.Add(kOne, 0);
+  closing.Add({kOne}, 0);
   TabStrip strip = Strip({kOne, kTwo}, kTwo);
   const TabClose close = closing.WhatCloses(strip, kOne, kTwo, 100);
   EXPECT_EQ(close.open_tabs, 1);
-  EXPECT_EQ(close.tab, kTwo);
+  EXPECT_EQ(Closed(close), kTwo);
   // It is gone, and the press with it.
   EXPECT_FALSE(closing.WhatCloses(Strip({kTwo}, kTwo), kOne, kTwo, 100).tab);
   strip.unified = true;
@@ -100,18 +130,18 @@ TEST(ClosingTabsTest, AnOpenTabKeepsItsPress) {
 
 TEST(ClosingTabsTest, TheLastTabHasNoneToPassTheClickOnTo) {
   ClosingTabs closing;
-  closing.Add(kTwo, 0);
+  closing.Add({kTwo}, 0);
   EXPECT_FALSE(
       closing.WhatCloses(Strip({kOne, kTwo}, kOne), kTwo, kTwo, 100).tab);
 }
 
 TEST(ClosingTabsTest, AClosingTabOfTheNewStripIgnoresTheClick) {
   ClosingTabs closing;
-  closing.Add(kOne, 0);
+  closing.Add({kOne}, 0);
   TabStrip strip = Strip({kOne, kTwo}, kTwo);
   strip.unified = true;
   EXPECT_FALSE(closing.WhatCloses(strip, kOne, kOne, 100).tab);
-  EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).tab, kTwo);
+  EXPECT_EQ(Closed(closing.WhatCloses(strip, kTwo, kTwo, 100)), kTwo);
 }
 
 // Such a tab must still count, or the last tab is taken for the only one.

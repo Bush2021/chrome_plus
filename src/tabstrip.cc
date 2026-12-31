@@ -6,14 +6,15 @@
 #include <string_view>
 #include <vector>
 
-void ClosingTabs::Add(const TabId& tab, ULONGLONG now) {
-  if (!tab.empty()) {
+void ClosingTabs::Add(const Tab& tab, ULONGLONG now) {
+  if (!tab.id.empty()) {
     tabs_.push_back({tab, now});
   }
 }
 
 bool ClosingTabs::IsClosing(const TabId& tab) const {
-  return std::ranges::contains(tabs_, tab, &ClosingTab::id);
+  return std::ranges::contains(
+      tabs_, tab, [](const ClosingTab& closing) { return closing.tab.id; });
 }
 
 std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
@@ -21,6 +22,13 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
   constexpr ULONGLONG kMaxClosingMs = 2000;
   std::erase_if(tabs_, [now](const ClosingTab& closing) {
     return now - closing.since > kMaxClosingMs;
+  });
+
+  // One that Chrome has deselected stayed: it is pinned and got Ctrl+W once, or
+  // its page asked the person to stay.
+  std::erase_if(tabs_, [&strip](const ClosingTab& closing) {
+    const auto tab = std::ranges::find(strip.tabs, closing.tab.id, &Tab::id);
+    return closing.tab.selected && tab != strip.tabs.end() && !tab->selected;
   });
 
   // Chrome selects another tab once the selected one closes. While none is, the
@@ -32,7 +40,8 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
       })) {
     const auto last =
         std::ranges::find_last_if(tabs_, [&strip](const ClosingTab& closing) {
-          const auto tab = std::ranges::find(strip.tabs, closing.id, &Tab::id);
+          const auto tab =
+              std::ranges::find(strip.tabs, closing.tab.id, &Tab::id);
           return tab != strip.tabs.end() && tab->selected;
         });
     if (!last.empty()) {
@@ -73,7 +82,7 @@ TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
       std::find_if(first, strip.tabs.end(),
                    [this](const Tab& tab) { return !IsClosing(tab.id); });
   if (next != strip.tabs.end() && (next == first || !strip.unified)) {
-    close.tab = next->id;
+    close.tab = *next;
   }
   return close;
 }

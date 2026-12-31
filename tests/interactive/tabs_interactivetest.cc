@@ -406,6 +406,57 @@ TEST_F(TabsTest, RightClickReleasedOnAnotherTabClosesNone) {
   EXPECT_TRUE(PagesStay({"One"}));
 }
 
+// Chrome wants Ctrl+W twice for a pinned tab. Chrome++ once took one that got
+// it once for closed, and replaced the last of the others.
+TEST_F(TabsTest, MiddleClickFromAPinnedTabThatStayedClosesNone) {
+  Start(L"", {L"One", L"Two"});
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  const POINT one = PinnedTabPoint(L"One");
+  const POINT two = PinnedTabPoint(L"Two");
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  ButtonDown(one, Button::kMiddle);
+  ButtonUp(two, Button::kMiddle);
+  EXPECT_TRUE(PagesStay({"One", "Two"}));
+}
+
+TEST_F(TabsTest, CtrlWClosesTheTabBesideAPinnedOneThatStayed) {
+  Start(L"", {L"One", L"Two"});
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// By this, Chrome++ tells a tab that closes from one that stayed.
+TEST_F(TabsTest, AClosingTabStaysSelected) {
+  const auto close = [&](std::wstring_view title, const Titles& rest) {
+    Press({VK_CONTROL}, 'W');
+    EXPECT_TRUE(WaitUntil([&] {
+      const bool closed = Pages() == rest;
+      const std::optional<Tab> tab = ui_.FindTab(window_, title);
+      EXPECT_TRUE(!tab || tab->selected) << Narrow(title);
+      return closed && !tab;
+    }));
+  };
+  Start(L"", {L"One", L"Two", L"Three"});
+  TabPoint(L"Three");
+  close(L"Three", {"One", "Two"});
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  close(L"Two", {"One"});
+}
+
 // The tab under the release is where the pressed one was. Chrome++ once took it
 // for closed, and the next Ctrl+W replaced the other two.
 TEST_F(TabsTest, MiddleClickWhileTheTabsSlideClosesNone) {

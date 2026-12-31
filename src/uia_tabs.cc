@@ -576,7 +576,7 @@ std::optional<OpenTabs> FindOpenTabs(HWND hwnd) {
   return open_tabs;
 }
 
-void NoteClosingTab(const TabId& tab) {
+void NoteClosingTab(const Tab& tab) {
   if (UiaSession* session = GetUiaSession()) {
     session->closing_tabs.Add(tab, GetTickCount64());
   }
