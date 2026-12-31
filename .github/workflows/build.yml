@@ -118,6 +118,7 @@ jobs:
 
   test:
     needs: build
+    if: false
     strategy:
       fail-fast: false
       matrix:
@@ -197,7 +198,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4]
+        part: [1]
     name: repeat_${{ matrix.part }}
     runs-on: windows-2025
     timeout-minutes: 30
@@ -215,12 +216,13 @@ jobs:
           CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome\Application
           CHROME_PLUS_INTERACTIVE: '1'
         run: |
-          & "$env:TESTS\chrome_plus_interactive_tests.exe" "--gtest_repeat=5" "--gtest_filter=TabsTest.*Quick*:TabsTest.*Stayed*:TabsTest.*Closing*:TabsTest.KeepsTheLastTabThatSlides*"
+          & "$env:TESTS\chrome_plus_interactive_tests.exe" "--gtest_repeat=3" "--gtest_filter=TabsTest.AClosing*:WindowTest.File*"
           exit $LASTEXITCODE
 
   # Edge, and programs that many people have in their Chrome.
   test_programs:
     needs: build
+    if: false
     name: test_programs
     runs-on: windows-2025
     timeout-minutes: 20

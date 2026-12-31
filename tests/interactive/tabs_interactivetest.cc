@@ -445,11 +445,24 @@ TEST_F(TabsTest, AClosingTabStaysSelected) {
     int seen = 0;
     bool selected = true;
     Press({VK_CONTROL}, 'W');
+    // Without a pause, not to miss the 200 ms of the slide.
     EXPECT_TRUE(WaitUntil([&] {
-      const std::optional<Tab> tab = ui_.FindTab(window_, title);
-      seen += tab.has_value();
-      selected = selected && (!tab || tab->selected);
-      return !tab;
+      std::optional<Tab> tab;
+      for (int i = 0; i < 50; ++i) {
+        const int pages = static_cast<int>(Pages().size());
+        tab = ui_.FindTab(window_, title);
+        std::cout << "PROBE pages " << pages << " tab "
+                  << (!tab            ? "gone"
+                      : tab->selected ? "selected"
+                                      : "DESELECTED")
+                  << '\n';
+        if (!tab) {
+          return true;
+        }
+        ++seen;
+        selected = selected && tab->selected;
+      }
+      return false;
     }));
     std::cout << Narrow(title) << " seen " << seen << " times\n";
     return selected;

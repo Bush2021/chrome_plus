@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -180,6 +181,20 @@ TEST_F(WindowTest, FileDialogShowsTheMenuOfAFile) {
     ::GetWindowThreadProcessId(::FindWindowW(L"#32768", nullptr), &owner);
     return owner == pid;
   }));
+  for (const ChromeProcess& process : chrome_->Processes()) {
+    PROCESS_MITIGATION_IMAGE_LOAD_POLICY policy{};
+    const HANDLE handle =
+        ::OpenProcess(PROCESS_QUERY_INFORMATION, FALSE, process.pid);
+    ::GetProcessMitigationPolicy(handle, ProcessImageLoadPolicy, &policy,
+                                 sizeof(policy));
+    ::CloseHandle(handle);
+    std::cout << "PROBE " << (process.pid == pid ? "DIALOG " : "")
+              << process.pid << " prefer32 " << policy.PreferSystem32Images
+              << ' ' << Narrow(process.command_line).substr(0, 400) << '\n';
+    for (const auto& dll : LoadedModules(process.pid, L"version.dll")) {
+      std::cout << "PROBE     " << Narrow(dll.wstring()) << '\n';
+    }
+  }
   EXPECT_TRUE(std::ranges::any_of(LoadedModules(pid, L"version.dll"),
                                   [&](const std::filesystem::path& dll) {
                                     return std::filesystem::equivalent(
