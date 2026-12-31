@@ -4,6 +4,7 @@
 #include <chrono>
 #include <format>
 #include <functional>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -404,6 +405,61 @@ TEST_F(TabsTest, RightClickReleasedOnAnotherTabClosesNone) {
   Press({VK_CONTROL}, 'W');
   ASSERT_TRUE(PagesBecome({"One"}));
   EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// Chrome wants Ctrl+W twice for a pinned tab. Chrome++ once took one that got
+// it once for closed, and replaced the last of the others.
+TEST_F(TabsTest, MiddleClickFromAPinnedTabThatStayedClosesNone) {
+  Start(L"", {L"One", L"Two"});
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  const POINT one = PinnedTabPoint(L"One");
+  const POINT two = PinnedTabPoint(L"Two");
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  ButtonDown(one, Button::kMiddle);
+  ButtonUp(two, Button::kMiddle);
+  EXPECT_TRUE(PagesStay({"One", "Two"}));
+}
+
+TEST_F(TabsTest, CtrlWClosesTheTabBesideAPinnedOneThatStayed) {
+  Start(L"", {L"One", L"Two"});
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// By this, Chrome++ tells a tab that closes from one that stayed.
+TEST_F(TabsTest, AClosingTabStaysSelected) {
+  const auto closes_selected = [&](std::wstring_view title) {
+    int seen = 0;
+    bool selected = true;
+    Press({VK_CONTROL}, 'W');
+    EXPECT_TRUE(WaitUntil([&] {
+      const std::optional<Tab> tab = ui_.FindTab(window_, title);
+      seen += tab.has_value();
+      selected = selected && (!tab || tab->selected);
+      return !tab;
+    }));
+    std::cout << Narrow(title) << " seen " << seen << " times\n";
+    return selected;
+  };
+  Start(L"", {L"One", L"Two", L"Three", L"Four"});
+  TabPoint(L"Four");
+  EXPECT_TRUE(closes_selected(L"Four"));
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  EXPECT_TRUE(closes_selected(L"Three"));
 }
 
 // The tab under the release is where the pressed one was. Chrome++ once took it

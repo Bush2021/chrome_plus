@@ -63,12 +63,16 @@ TEST_F(ProgramsTest, MacType) {
   }
   // Chrome keeps starting renderers, and a new one doesn't have it yet.
   EXPECT_TRUE(WaitUntil([&] {
-    return std::ranges::all_of(
-        chrome_->Processes(), [](const ChromeProcess& process) {
-          return (!process.IsBrowser() &&
-                  !process.command_line.contains(L"--type=renderer")) ||
-                 !LoadedModules(process.pid, L"MacType64.dll").empty();
-        });
+    const std::vector<ChromeProcess> processes = chrome_->Processes();
+    const auto is_renderer = [](const ChromeProcess& process) {
+      return process.command_line.contains(L"--type=renderer");
+    };
+    return std::ranges::any_of(processes, &ChromeProcess::IsBrowser) &&
+           std::ranges::any_of(processes, is_renderer) &&
+           std::ranges::all_of(processes, [&](const ChromeProcess& process) {
+             return (!process.IsBrowser() && !is_renderer(process)) ||
+                    !LoadedModules(process.pid, L"MacType64.dll").empty();
+           });
   }));
 }
 

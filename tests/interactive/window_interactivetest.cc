@@ -180,7 +180,11 @@ TEST_F(WindowTest, FileDialogShowsTheMenuOfAFile) {
     ::GetWindowThreadProcessId(::FindWindowW(L"#32768", nullptr), &owner);
     return owner == pid;
   }));
-  EXPECT_FALSE(LoadedModules(pid, L"version.dll").empty());
+  EXPECT_TRUE(std::ranges::any_of(LoadedModules(pid, L"version.dll"),
+                                  [&](const std::filesystem::path& dll) {
+                                    return std::filesystem::equivalent(
+                                        dll.parent_path(), chrome_->app());
+                                  }));
   if (const std::wstring dll = SevenZipMenuDll(); !dll.empty()) {
     EXPECT_FALSE(LoadedModules(pid, dll).empty()) << Narrow(dll);
   }
