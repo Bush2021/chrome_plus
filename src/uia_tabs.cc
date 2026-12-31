@@ -442,6 +442,13 @@ std::optional<std::wstring> GetNewTabButtonName(const UiaSession& session,
   return cached_name;
 }
 
+std::wstring GetWindowTitle(HWND hwnd) {
+  std::wstring title(::GetWindowTextLengthW(hwnd) + 1, L'\0');
+  title.resize(
+      ::GetWindowTextW(hwnd, title.data(), static_cast<int>(title.size())));
+  return title;
+}
+
 // The tab that a click at `pt` reaches.
 UiaElement FindTabElementAt(const UiaSession& session,
                             const TabContainer& tab_container,
@@ -629,7 +636,8 @@ bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
   }
 
   const auto std_name = GetNewTabButtonName(*session, *ui);
-  if (std_name && IsNewTabPageTitle(*selected_name, *std_name)) {
+  if (std_name &&
+      IsNewTabPage(*selected_name, GetWindowTitle(hwnd), *std_name)) {
     return true;
   }
 
@@ -640,8 +648,8 @@ bool IsOnNewTab(HWND hwnd, const std::vector<std::wstring>& extra_tab_names) {
   }
 
   DebugLog(
-      "UIA: New Tab check: the selected tab's name contains neither "
-      "'{}' nor a new_tab_disable_name",
+      "UIA: New Tab check: the selected tab isn't '{}', and its name contains "
+      "no new_tab_disable_name",
       std_name ? *std_name : L"(no New Tab button)");
   return false;
 }

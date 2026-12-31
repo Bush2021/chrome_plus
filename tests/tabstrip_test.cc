@@ -1,6 +1,8 @@
 #include "tabstrip.h"
 
 #include <initializer_list>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -151,35 +153,89 @@ TEST(ClosingTabsTest, TabsWithoutAnIdStayOpen) {
   EXPECT_EQ(closing.Open(Strip({kOne, {}, {}}, kOne), 100).size(), 3u);
 }
 
-TEST(IsNewTabPageTitleTest, TheOldStripNamesItsButtonLikeThePage) {
-  EXPECT_TRUE(IsNewTabPageTitle(L"New Tab", L"New Tab"));
-  EXPECT_FALSE(IsNewTabPageTitle(L"Example", L"New Tab"));
+// What Chrome shows for a page titled `title` that has a tab to itself.
+bool IsNewTabPageTitled(std::wstring_view title, std::wstring_view button) {
+  return IsNewTabPage(title, std::wstring(title) + L" - Google Chrome", button);
 }
 
-// Chrome adds what else is to know about a tab.
-TEST(IsNewTabPageTitleTest, TheTitleIsAPartOfTheTabsName) {
-  EXPECT_TRUE(IsNewTabPageTitle(L"New Tab - Pinned", L"New Tab"));
+TEST(IsNewTabPageTest, TheOldStripNamesItsButtonLikeThePage) {
+  EXPECT_TRUE(IsNewTabPageTitled(L"New Tab", L"New Tab"));
+  EXPECT_FALSE(IsNewTabPageTitled(L"Example", L"New Tab"));
 }
 
 // Regression: `new_tab_disable` with vertical tabs
-TEST(IsNewTabPageTitleTest, TheNewStripNamesItsButtonLikeTheMenuItem) {
-  EXPECT_TRUE(IsNewTabPageTitle(L"New Tab", L"New tab"));
-  EXPECT_TRUE(IsNewTabPageTitle(L"\u65b0\u6807\u7b7e\u9875",
-                                L"\u6253\u5f00\u65b0\u7684\u6807\u7b7e\u9875"));
+TEST(IsNewTabPageTest, TheNewStripNamesItsButtonLikeTheMenuItem) {
+  EXPECT_TRUE(IsNewTabPageTitled(L"New Tab", L"New tab"));
   EXPECT_TRUE(
-      IsNewTabPageTitle(L"\u65b0\u5206\u9801", L"\u65b0\u589e\u5206\u9801"));
+      IsNewTabPageTitled(L"\u65b0\u6807\u7b7e\u9875",
+                         L"\u6253\u5f00\u65b0\u7684\u6807\u7b7e\u9875"));
+  EXPECT_TRUE(
+      IsNewTabPageTitled(L"\u65b0\u5206\u9801", L"\u65b0\u589e\u5206\u9801"));
   // British English
-  EXPECT_TRUE(IsNewTabPageTitle(L"New tab", L"New tab"));
+  EXPECT_TRUE(IsNewTabPageTitled(L"New tab", L"New tab"));
 }
 
-TEST(IsNewTabPageTitleTest, APageAboutNewTabsIsNotTheNewTabPage) {
-  constexpr wchar_t kTitle[] = L"How to open links in a new tab";
-  EXPECT_FALSE(IsNewTabPageTitle(kTitle, L"New Tab"));
-  EXPECT_FALSE(IsNewTabPageTitle(kTitle, L"New tab"));
+// Chrome adds what else is to know about a tab to its name.
+TEST(IsNewTabPageTest, TheTitleIsAPartOfTheTabsName) {
+  EXPECT_TRUE(IsNewTabPage(L"New Tab - Pinned", L"New Tab - Google Chrome",
+                           L"New Tab"));
+  // Spanish: "Memory usage of New tab: 65 MB"
+  EXPECT_TRUE(IsNewTabPage(L"Uso de memoria de Nueva pesta\u00f1a: 65 MB",
+                           L"Nueva pesta\u00f1a - Google Chrome",
+                           L"Nueva pesta\u00f1a"));
+  // Lithuanian: no space before the dash of the window's title
+  EXPECT_TRUE(IsNewTabPage(L"\u201eNaujas skirtukas\u201c \u2013 65 MB",
+                           L"Naujas skirtukas\u2013 \u201eGoogle Chrome\u201c",
+                           L"Naujas skirtukas"));
 }
 
-TEST(IsNewTabPageTitleTest, NoButtonNameMatchesNothing) {
-  EXPECT_FALSE(IsNewTabPageTitle(L"New Tab", L""));
+TEST(IsNewTabPageTest, AWindowThatThePersonNamedHidesThePagesTitle) {
+  EXPECT_TRUE(IsNewTabPage(L"New Tab", L"Work", L"New Tab"));
+  EXPECT_TRUE(
+      IsNewTabPage(L"New Tab - Memory usage - 65 MB", L"Work", L"New Tab"));
+  EXPECT_TRUE(IsNewTabPage(L"Uso de memoria de Nueva pesta\u00f1a: 65 MB",
+                           L"Work - 2", L"Nueva pesta\u00f1a"));
+  EXPECT_FALSE(IsNewTabPage(L"Example", L"Work", L"New Tab"));
+}
+
+TEST(IsNewTabPageTest, DirectionMarksDontCount) {
+  // Hebrew
+  constexpr wchar_t kButton[] =
+      L"\u202b\u05db\u05e8\u05d8\u05d9\u05e1\u05d9\u05d9\u05d4 "
+      L"\u05d7\u05d3\u05e9\u05d4\u202c";
+  constexpr wchar_t kPage[] =
+      L"\u05db\u05e8\u05d8\u05d9\u05e1\u05d9\u05d9\u05d4 "
+      L"\u05d7\u05d3\u05e9\u05d4";
+  EXPECT_TRUE(IsNewTabPage(
+      kPage, L"\u202b" + std::wstring(kPage) + L" - Google Chrome\u202c",
+      kButton));
+}
+
+// WeTab takes the place of the New Tab page.
+TEST(IsNewTabPageTest, AnExtensionPutsItsNameBeforeTheTitle) {
+  EXPECT_TRUE(IsNewTabPageTitled(L"WeTab \u65b0\u6807\u7b7e\u9875",
+                                 L"\u65b0\u6807\u7b7e\u9875"));
+}
+
+// Chrome++ once took any title with the words in it for the New Tab page's, and
+// opened addresses and bookmarks over such pages.
+TEST(IsNewTabPageTest, APageAboutNewTabsIsNotTheNewTabPage) {
+  for (const wchar_t* title :
+       {L"How to Open a New Tab in Chrome",
+        L"How do I open a link in a New Tab? - Stack Overflow",
+        L"New Tab Redirect - Chrome Web Store",
+        L"How to open links in a new tab"}) {
+    EXPECT_FALSE(IsNewTabPageTitled(title, L"New Tab"));
+    EXPECT_FALSE(IsNewTabPageTitled(title, L"New tab"));
+  }
+  // "How to open the New Tab page - Zhihu"
+  EXPECT_FALSE(IsNewTabPageTitled(
+      L"\u5982\u4f55\u6253\u5f00\u65b0\u6807\u7b7e\u9875 - \u77e5\u4e4e",
+      L"\u65b0\u6807\u7b7e\u9875"));
+}
+
+TEST(IsNewTabPageTest, NoButtonNameMatchesNothing) {
+  EXPECT_FALSE(IsNewTabPageTitled(L"New Tab", L""));
 }
 
 }  // namespace
