@@ -1,0 +1,68 @@
+diff --git a/src/keymapping.cc b/src/keymapping.cc
+index 066bca8..f404a3d 100644
+--- a/src/keymapping.cc
++++ b/src/keymapping.cc
+@@ -100,6 +100,10 @@ std::vector<WORD> GetHeldKeys(UINT modifiers) {
+   return keys;
+ }
+ 
++// No keyboard has this key, and AutoHotkey sends it for the same purpose
++// (https://www.autohotkey.com/docs/v2/lib/A_MenuMaskKey.htm).
++constexpr WORD kMaskKey = 0xE8;
++
+ enum class KeyAction { kPress, kRelease };
+ 
+ void SendModifiers(const std::vector<WORD>& keys, KeyAction action) {
+@@ -120,6 +124,22 @@ void SendModifiers(const std::vector<WORD>& keys, KeyAction action) {
+   }
+ }
+ 
++// Presses `keys` again, which the person still holds. If no other key came until
++// the person lets go, Windows would take Alt and Shift for its hotkey that
++// switches the input language, and Win alone for the one that opens Start.
++void RestoreModifiers(const std::vector<WORD>& keys) {
++  if (keys.empty()) {
++    return;
++  }
++  SendModifiers(keys, KeyAction::kPress);
++  INPUT mask[2] = {};
++  mask[0].type = INPUT_KEYBOARD;
++  mask[0].ki.wVk = kMaskKey;
++  mask[1] = mask[0];
++  mask[1].ki.dwFlags = KEYEVENTF_KEYUP;
++  SendInput(2, mask, sizeof(INPUT));
++}
++
+ void SendMappedKey(const KeyMapping& mapping) {
+   // - to_release: source has but target doesn't, and the user still holds
+   // - to_press: target has but source doesn't (need to press)
+@@ -154,8 +174,7 @@ void SendMappedKey(const KeyMapping& mapping) {
+   // Release modifiers we pressed
+   SendModifiers(to_press, KeyAction::kRelease);
+ 
+-  // Restore modifiers we released
+-  SendModifiers(to_release, KeyAction::kPress);
++  RestoreModifiers(to_release);
+ }
+ 
+ void ExecuteMappedCommand(const KeyMapping& mapping) {
+@@ -164,7 +183,7 @@ void ExecuteMappedCommand(const KeyMapping& mapping) {
+ 
+   SendModifiers(to_release, KeyAction::kRelease);
+   ExecuteCommand(mapping.target_command);
+-  SendModifiers(to_release, KeyAction::kPress);
++  RestoreModifiers(to_release);
+ }
+ 
+ // Whether holding the mapped key repeats what it does. Chrome repeats only
+@@ -188,6 +207,10 @@ bool RepeatsWhileHeld(const KeyMapping& mapping) {
+ }
+ 
+ bool KeyMappingHandler(WPARAM wParam, LPARAM lParam) {
++  // Only Windows has to see it, not the page.
++  if (wParam == kMaskKey) {
++    return true;
++  }
+   if (lParam & 0x80000000) {
+     return false;
+   }

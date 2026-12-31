@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <format>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <thread>
@@ -148,6 +150,93 @@ TEST_F(KeysTest, KeyMappingWithAltAndShiftKeepsTheInputLanguage) {
   EXPECT_TRUE(WaitUntil([&] { return Pages().size() == 2; }));
   EXPECT_EQ(KeyboardLayout(), layout) << "to a command";
 }
+
+// Trial: what a mapping does when Chrome stalls while the keys go up.
+class StallTest : public KeysTest {
+ protected:
+  using Suspend = LONG(NTAPI*)(HANDLE);
+  static Suspend Nt(const char* name) {
+    return reinterpret_cast<Suspend>(
+        ::GetProcAddress(::GetModuleHandleW(L"ntdll.dll"), name));
+  }
+  size_t Count(std::string_view what) {
+    const std::string title = Pages().front();
+    size_t n = 0;
+    for (size_t at = 0; (at = title.find(what, at)) != std::string::npos;
+         at += what.size()) {
+      ++n;
+    }
+    return n;
+  }
+  void Run(const char* name, std::vector<WORD> modifiers, WORD vk, int taps) {
+    LoadTwoKeyboardLayouts();
+    StartWithUrls(L"[keymapping]\r\nAlt+Shift+F8=F2\r\nAlt+F9=F2\r\nCtrl+Q=F2\r\n",
+                  {KeyLogPage()});
+    Click(PagePoint());
+    const HKL layout = KeyboardLayout();
+    const HANDLE process =
+        ::OpenProcess(PROCESS_SUSPEND_RESUME | SYNCHRONIZE, FALSE, pid_);
+    ASSERT_TRUE(process);
+    for (int stall : {-1, 0, 30, 60, 80, 100, 110, 120, 130, 140, 150, 160, 180, 200, 250}) {
+      int lost = 0, switched = 0, stuck = 0, focus = 0;
+      constexpr int kRounds = 4;
+      for (int round = 0; round < kRounds; ++round) {
+        const size_t before = Count("F2,");
+        const size_t letters = Count("a,");
+        for (WORD key : modifiers) {
+          KeyDown(key);
+        }
+        std::thread resume;
+        if (stall >= 0) {
+          Nt("NtSuspendProcess")(process);
+          resume = std::thread([&] {
+            std::this_thread::sleep_for(std::chrono::milliseconds(stall + round * 3));
+            Nt("NtResumeProcess")(process);
+          });
+        }
+        for (int i = 0; i < taps; ++i) {
+          Press(vk);
+        }
+        for (auto it = modifiers.rbegin(); it != modifiers.rend(); ++it) {
+          KeyUp(*it);
+        }
+        if (resume.joinable()) {
+          resume.join();
+        }
+        std::this_thread::sleep_for(400ms);
+        lost += Count("F2,") - before != static_cast<size_t>(taps);
+        bool down = false;
+        for (WORD key : {VK_LMENU, VK_LSHIFT, VK_LCONTROL}) {
+          if (::GetAsyncKeyState(key) & 0x8000) {
+            down = true;
+            KeyUp(key);
+          }
+        }
+        stuck += down;
+        if (KeyboardLayout() != layout) {
+          ++switched;
+          UseKeyboardLayout(L"00000409");
+        }
+        Press('A');
+        std::this_thread::sleep_for(150ms);
+        if (Count("a,") == letters) {
+          ++focus;
+          Press(VK_ESCAPE);
+          Click(PagePoint());
+          std::this_thread::sleep_for(150ms);
+        }
+      }
+      std::cout << std::format(
+                       "STALL {} {} ms: lost {} stuck {} switched {} focus {} of {}",
+                       name, stall, lost, stuck, switched, focus, kRounds)
+                << std::endl;
+    }
+    ::CloseHandle(process);
+  }
+};
+TEST_F(StallTest, AltShift) { Run("Alt+Shift+F8", {VK_MENU, VK_SHIFT}, VK_F8, 1); }
+TEST_F(StallTest, Alt) { Run("Alt+F9", {VK_MENU}, VK_F9, 1); }
+TEST_F(StallTest, CtrlTwice) { Run("Ctrl+Q,Q", {VK_CONTROL}, 'Q', 2); }
 
 TEST_F(KeysTest, BossKeyHidesAndShowsChrome) {
   Start(L"boss_key=Ctrl+Alt+Shift+F12\r\n", {L"One"});

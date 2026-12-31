@@ -1,0 +1,41 @@
+name: Trial
+on:
+  push:
+    paths: [".github/workflows/trial.yml"]
+permissions:
+  contents: read
+jobs:
+  stall:
+    strategy:
+      fail-fast: false
+      matrix:
+        dll: [release, main_next, mask_hidden, mask_seen]
+        shard: [1, 2]
+    runs-on: windows-2025
+    timeout-minutes: 30
+    env:
+      CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome\Application
+      CHROME_PLUS_INTERACTIVE: '1'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: 'true'
+      - uses: ./.github/actions/install-llvm
+      - if: startsWith(matrix.dll, 'mask')
+        run: git apply --ignore-whitespace trial_fix.patch
+      - if: matrix.dll == 'mask_seen'
+        run: |
+          $f = 'src/keymapping.cc'
+          (Get-Content $f -Raw).Replace('if (wParam == kMaskKey)', 'if (false)') | Set-Content $f -NoNewline
+      - run: .\build.cmd x64 release test norun
+      - if: matrix.dll == 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download 1.21.0 --pattern 'Chrome*.7z' --dir $env:RUNNER_TEMP
+          7z x (Get-Item "$env:RUNNER_TEMP\Chrome*.7z").FullName "-o$env:RUNNER_TEMP\rel"
+          Copy-Item "$env:RUNNER_TEMP\rel\x64\App\version.dll" build\ninja-x64\MinSizeRel\version.dll -Force
+      - run: |
+          build\ninja-x64\MinSizeRel\chrome_plus_interactive_tests.exe --gtest_filter=StallTest.* > out.txt
+          Select-String out.txt -Pattern 'STALL|OK \]|FAILED  \]|error:' | ForEach-Object Line
+          exit 0
