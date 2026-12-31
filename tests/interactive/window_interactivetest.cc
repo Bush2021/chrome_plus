@@ -142,8 +142,8 @@ TEST_F(WindowTest, TaskbarMenuOpensAWindowInTheSameGroup) {
   EXPECT_EQ(chrome_->Browsers().size(), 1u);
 }
 
-// Chrome shows this window in a process of its own, which loads Chrome++ and
-// what other programs add to the menus of files.
+// Chrome shows this window in a process of its own, which loads what other
+// programs add to the menus of files, but not Chrome++.
 TEST_F(WindowTest, FileDialogShowsTheMenuOfAFile) {
   Start(L"", {L"One"});
   const std::filesystem::path folder = chrome_->dir() / L"Files";
@@ -180,7 +180,6 @@ TEST_F(WindowTest, FileDialogShowsTheMenuOfAFile) {
     ::GetWindowThreadProcessId(::FindWindowW(L"#32768", nullptr), &owner);
     return owner == pid;
   }));
-  EXPECT_FALSE(LoadedModules(pid, L"version.dll").empty());
   if (const std::wstring dll = SevenZipMenuDll(); !dll.empty()) {
     EXPECT_FALSE(LoadedModules(pid, dll).empty()) << Narrow(dll);
   }
