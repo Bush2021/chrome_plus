@@ -184,6 +184,36 @@ TEST_F(AddressBarTest, NewTabPageOpensInItsTabWithVerticalTabs) {
   EXPECT_TRUE(PagesBecome({"Typed"}));
 }
 
+// In Russian, what Chrome adds to the name of a pinned tab goes around the
+// page's title.
+TEST_F(AddressBarTest, PinnedNewTabPageOpensInItsTabInRussian) {
+  StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"chrome://newtab/"},
+                L"--lang=ru");
+  Command(kToggleVerticalTabs);
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Typed"}));
+}
+
+// Chrome++ once took a page for the New Tab page if its title had these words.
+TEST_F(AddressBarTest, OpensInANewTabFromAPageAboutNewTabs) {
+  constexpr wchar_t kTitle[] = L"How to Open a New Tab in Chrome";
+  Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {kTitle});
+  TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({Narrow(kTitle), "Typed"}));
+  ASSERT_TRUE(SelectedBecomes(L"Typed"));
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"How to"));
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  TypeAddress(L"data:text/html,<title>Again</title>Again");
+  Press(VK_RETURN);
+  EXPECT_TRUE(PagesBecome({"Again", Narrow(kTitle), "Typed"}));
+}
+
 TEST_F(AddressBarTest, OpensInANewTabWithTheFindBarOpen) {
   Start(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"One"});
   ASSERT_TRUE(OpenFindBar(L"One"));
