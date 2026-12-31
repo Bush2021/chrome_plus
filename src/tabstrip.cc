@@ -3,17 +3,59 @@
 #include <windows.h>
 
 #include <algorithm>
+#include <string>
 #include <string_view>
 #include <vector>
 
-void ClosingTabs::Add(const TabId& tab, ULONGLONG now) {
-  if (!tab.empty()) {
+namespace {
+
+constexpr std::wstring_view kSpaces = L" \u00a0";
+constexpr std::wstring_view kDashes = L"-\u2013\u2014";
+
+// Chrome puts these around its texts in a language written from right to left
+// (`base::i18n::AdjustStringForLocaleDirection` in base/i18n/rtl.cc).
+std::wstring WithoutDirectionMarks(std::wstring_view text) {
+  std::wstring result(text);
+  std::erase_if(result, [](wchar_t c) {
+    return c == L'\u200e' || c == L'\u200f' ||
+           (c >= L'\u202a' && c <= L'\u202e');
+  });
+  return result;
+}
+
+// The title of the page in a window whose title ends with a dash and the name
+// of the browser, as in every language (`IDS_BROWSER_WINDOW_TITLE_FORMAT`).
+// Empty without a dash: a window that the person named has only that name.
+std::wstring_view PageTitle(std::wstring_view window_title) {
+  const size_t dash = window_title.find_last_of(kDashes);
+  if (dash == std::wstring_view::npos) {
+    return {};
+  }
+  const std::wstring_view title = window_title.substr(0, dash);
+  return title.substr(0, title.find_last_not_of(kSpaces) + 1);
+}
+
+// Whether `text` is `title`, or goes on with a dash after it.
+bool IsTitleWithDetails(std::wstring_view text, std::wstring_view title) {
+  if (!text.starts_with(title)) {
+    return false;
+  }
+  text.remove_prefix(title.size());
+  const size_t next = text.find_first_not_of(kSpaces);
+  return next == std::wstring_view::npos || kDashes.contains(text[next]);
+}
+
+}  // namespace
+
+void ClosingTabs::Add(const Tab& tab, ULONGLONG now) {
+  if (!tab.id.empty()) {
     tabs_.push_back({tab, now});
   }
 }
 
 bool ClosingTabs::IsClosing(const TabId& tab) const {
-  return std::ranges::contains(tabs_, tab, &ClosingTab::id);
+  return std::ranges::contains(
+      tabs_, tab, [](const ClosingTab& closing) { return closing.tab.id; });
 }
 
 std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
@@ -21,6 +63,13 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
   constexpr ULONGLONG kMaxClosingMs = 2000;
   std::erase_if(tabs_, [now](const ClosingTab& closing) {
     return now - closing.since > kMaxClosingMs;
+  });
+
+  // One that Chrome has deselected stayed: it is pinned and got Ctrl+W once, or
+  // its page asked the person to stay.
+  std::erase_if(tabs_, [&strip](const ClosingTab& closing) {
+    const auto tab = std::ranges::find(strip.tabs, closing.tab.id, &Tab::id);
+    return closing.tab.selected && tab != strip.tabs.end() && !tab->selected;
   });
 
   // Chrome selects another tab once the selected one closes. While none is, the
@@ -32,7 +81,8 @@ std::vector<Tab> ClosingTabs::Open(const TabStrip& strip, ULONGLONG now) {
       })) {
     const auto last =
         std::ranges::find_last_if(tabs_, [&strip](const ClosingTab& closing) {
-          const auto tab = std::ranges::find(strip.tabs, closing.id, &Tab::id);
+          const auto tab =
+              std::ranges::find(strip.tabs, closing.tab.id, &Tab::id);
           return tab != strip.tabs.end() && tab->selected;
         });
     if (!last.empty()) {
@@ -73,7 +123,7 @@ TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
       std::find_if(first, strip.tabs.end(),
                    [this](const Tab& tab) { return !IsClosing(tab.id); });
   if (next != strip.tabs.end() && (next == first || !strip.unified)) {
-    close.tab = next->id;
+    close.tab = *next;
   }
   return close;
 }
@@ -84,7 +134,15 @@ TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
 // from the page's title, `IDS_NEW_TAB_TITLE`
 // (chrome/app/resources/generated_resources_*.xtb,
 // components/strings/components_strings_*.xtb).
-bool IsNewTabPageTitle(std::wstring_view title, std::wstring_view button_name) {
+//
+// The name of a tab adds to the page's title whether it is pinned, how much
+// memory it uses and more, in some languages before the title
+// (`GetAccessibleTabLabel` in chrome/browser/ui/tabs/tab_accessibility.cc). The
+// title of the window doesn't. Extensions put their own name before the title,
+// and other pages the name of their site after it.
+bool IsNewTabPage(std::wstring_view tab_name,
+                  std::wstring_view window_title,
+                  std::wstring_view button_name) {
   struct Names {
     std::wstring_view button;
     std::wstring_view page;
@@ -121,11 +179,17 @@ bool IsNewTabPageTitle(std::wstring_view title, std::wstring_view button_name) {
       // zh-TW
       {L"\u65b0\u589e\u5206\u9801", L"\u65b0\u5206\u9801"},
   };
-  if (button_name.empty()) {
+  const std::wstring button = WithoutDirectionMarks(button_name);
+  if (button.empty()) {
     return false;
   }
-  const auto names = std::ranges::find(kDifferent, button_name, &Names::button);
+  const std::wstring tab = WithoutDirectionMarks(tab_name);
+  const std::wstring window = WithoutDirectionMarks(window_title);
+  const auto is_shown = [&](std::wstring_view page) {
+    return PageTitle(window).ends_with(page) || IsTitleWithDetails(tab, page);
+  };
+  const auto names = std::ranges::find(kDifferent, button, &Names::button);
   // In British English both are "New tab".
-  return title.contains(button_name) ||
-         (names != std::end(kDifferent) && title.contains(names->page));
+  return is_shown(button) ||
+         (names != std::end(kDifferent) && is_shown(names->page));
 }

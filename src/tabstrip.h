@@ -28,7 +28,7 @@ struct TabClose {
   // How many tabs are open before it.
   int open_tabs = 0;
   // Null when the click closes nothing.
-  std::optional<TabId> tab;
+  std::optional<Tab> tab;
 };
 
 // The tabs closed by gestures that Chrome++ saw. Chrome keeps each in the strip
@@ -39,7 +39,7 @@ struct TabClose {
 class ClosingTabs {
  public:
   // Call it when `tab` is about to close.
-  void Add(const TabId& tab, ULONGLONG now);
+  void Add(const Tab& tab, ULONGLONG now);
   // The tabs that stay in the window.
   [[nodiscard]] std::vector<Tab> Open(const TabStrip& strip, ULONGLONG now);
   [[nodiscard]] TabClose WhatCloses(const TabStrip& strip,
@@ -51,16 +51,18 @@ class ClosingTabs {
 
  private:
   struct ClosingTab {
-    TabId id;
+    Tab tab;
     ULONGLONG since = 0;
   };
 
   std::vector<ClosingTab> tabs_;
 };
 
-// Whether `title`, a tab's name, is that of the New Tab page. No part of the
-// tree says so in Chrome's language but the New Tab button.
-[[nodiscard]] bool IsNewTabPageTitle(std::wstring_view title,
-                                     std::wstring_view button_name);
+// Whether the selected tab, whose name is `tab_name`, shows the New Tab page or
+// the page of an extension that takes its place. No part of the tree says what
+// that page is called in Chrome's language but the New Tab button.
+[[nodiscard]] bool IsNewTabPage(std::wstring_view tab_name,
+                                std::wstring_view window_title,
+                                std::wstring_view button_name);
 
 #endif  // CHROME_PLUS_SRC_TABSTRIP_H_

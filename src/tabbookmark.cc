@@ -233,7 +233,7 @@ bool HandleDoubleClick(const Press& press) {
     return false;
   }
   const TabClose close = CloseAt(press, pt, press.tab);
-  if (GetConfig().keep_last_tab && close.tab != press.tab) {
+  if (GetConfig().keep_last_tab && (!close.tab || close.tab->id != press.tab)) {
     // The command below would close the tab that Chrome selected instead.
     DebugLog("Double-click at {}: the tab is closing already", pt);
     return true;
@@ -497,7 +497,7 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
     return tabs->count == 1 || !IsWindowFullScreen(hwnd);
   }
 
-  NoteClosingTab(tabs->selected);
+  NoteClosingTab({tabs->selected, /*selected=*/true});
   if (tabs->count > 1) {
     DebugLog("{}: {} tabs, passed to Chrome", key, tabs->count);
     return false;
