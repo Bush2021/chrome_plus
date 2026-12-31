@@ -38,7 +38,8 @@ struct TabClose {
 // (`TabContainer::RemoveTab` in chrome/browser/ui/views/tabs/tab_container.cc)
 class ClosingTabs {
  public:
-  // Call it when `tab` is about to close.
+  // Call it when `tab` is about to close. If it is selected, Chrome deselects it
+  // only when it stays.
   void Add(const Tab& tab, ULONGLONG now);
   // The tabs that stay in the window.
   [[nodiscard]] std::vector<Tab> Open(const TabStrip& strip, ULONGLONG now);

@@ -63,6 +63,12 @@ Press PressAt(POINT pt, bool needs_tab) {
   return press;
 }
 
+// The new tab deselects the one it replaces, which for others means that they
+// stayed.
+void NoteReplacedTab(const TabId& tab) {
+  NoteClosingTab({tab, /*selected=*/false});
+}
+
 // Closing the only tab this way leaves the window open.
 void ReplaceLastTab(HWND hwnd) {
   ExecuteCommand(IDC_NEW_TAB, hwnd);
@@ -83,10 +89,11 @@ bool ReplaceIfLast(const TabClose& close, std::wstring_view gesture, POINT pt) {
   if (!close.tab) {
     return false;
   }
-  NoteClosingTab(*close.tab);
   if (close.open_tabs != 1) {
+    NoteClosingTab(*close.tab);
     return false;
   }
+  NoteReplacedTab(close.tab->id);
   ReplaceLastTab(WindowFromPoint(pt));
   DebugLog("{} at {}: replaced the last tab with a new one", gesture, pt);
   return true;
@@ -497,12 +504,13 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
     return tabs->count == 1 || !IsWindowFullScreen(hwnd);
   }
 
-  NoteClosingTab({tabs->selected, /*selected=*/true});
   if (tabs->count > 1) {
+    NoteClosingTab({tabs->selected, /*selected=*/true});
     DebugLog("{}: {} tabs, passed to Chrome", key, tabs->count);
     return false;
   }
 
+  NoteReplacedTab(tabs->selected);
   ReplaceLastTab(hwnd);
   DebugLog("{}: replaced the last tab with a new one", key);
   return true;

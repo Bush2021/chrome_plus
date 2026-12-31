@@ -67,6 +67,13 @@ TEST(ClosingTabsTest, ATabThatChromeDeselectedStayed) {
   EXPECT_EQ(closing.WhatCloses(strip, kTwo, kTwo, 100).open_tabs, 2);
 }
 
+// Chrome++ opens the new tab first, which deselects the last one.
+TEST(ClosingTabsTest, AReplacedTabIsNotOpen) {
+  ClosingTabs closing;
+  closing.Add({kOne, false}, 0);
+  EXPECT_EQ(Ids(closing.Open(Strip({kOne, kTwo}, kTwo), 100)), TabIds{kTwo});
+}
+
 TEST(ClosingTabsTest, AClosingTabThatLooksSelectedIsNotOpen) {
   ClosingTabs closing;
   closing.Add({kOne, true}, 0);
@@ -186,6 +193,8 @@ TEST(IsNewTabPageTest, AWindowThatThePersonNamedHidesThePagesTitle) {
   EXPECT_TRUE(IsNewTabPage(L"New Tab", L"Work", L"New Tab"));
   EXPECT_TRUE(
       IsNewTabPage(L"New Tab - Memory usage - 65 MB", L"Work", L"New Tab"));
+  EXPECT_TRUE(IsNewTabPage(L"Uso de memoria de Nueva pesta\u00f1a: 65 MB",
+                           L"Work - 2", L"Nueva pesta\u00f1a"));
   EXPECT_FALSE(IsNewTabPage(L"Example", L"Work", L"New Tab"));
 }
 

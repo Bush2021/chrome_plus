@@ -25,7 +25,6 @@ std::wstring WithoutDirectionMarks(std::wstring_view text) {
 
 // The title of the page in a window whose title ends with a dash and the name
 // of the browser, as in every language (`IDS_BROWSER_WINDOW_TITLE_FORMAT`).
-// Empty without a dash: a window that the person named has only that name.
 std::wstring_view PageTitle(std::wstring_view window_title) {
   const size_t dash = window_title.find_last_of(kDashes);
   if (dash == std::wstring_view::npos) {
@@ -138,8 +137,9 @@ TabClose ClosingTabs::WhatCloses(const TabStrip& strip,
 // The name of a tab adds to the page's title whether it is pinned, how much
 // memory it uses and more, in some languages before the title
 // (`GetAccessibleTabLabel` in chrome/browser/ui/tabs/tab_accessibility.cc). The
-// title of the window doesn't. Extensions put their own name before the title,
-// and other pages the name of their site after it.
+// title of the window doesn't, but the person can give the window a name
+// instead. Extensions put their own name before the title, and other pages the
+// name of their site after it.
 bool IsNewTabPage(std::wstring_view tab_name,
                   std::wstring_view window_title,
                   std::wstring_view button_name) {
@@ -185,8 +185,11 @@ bool IsNewTabPage(std::wstring_view tab_name,
   }
   const std::wstring tab = WithoutDirectionMarks(tab_name);
   const std::wstring window = WithoutDirectionMarks(window_title);
+  const std::wstring_view title = PageTitle(window);
+  const bool has_title = !title.empty() && tab.contains(title);
   const auto is_shown = [&](std::wstring_view page) {
-    return PageTitle(window).ends_with(page) || IsTitleWithDetails(tab, page);
+    return has_title ? title.ends_with(page) || IsTitleWithDetails(title, page)
+                     : tab.contains(page);
   };
   const auto names = std::ranges::find(kDifferent, button, &Names::button);
   // In British English both are "New tab".
