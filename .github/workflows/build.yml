@@ -180,8 +180,6 @@ jobs:
             & $tests.FullName
             if ($LASTEXITCODE) { $failed = 1 }
           }
-          & "$env:TESTS\interactive_tests.exe" "--gtest_repeat=15" "--gtest_filter=TabsTest.*Quick*:TabsTest.*Stayed*:TabsTest.*Closing*:TabsTest.KeepsTheLastTabThatSlides*"
-          if ($LASTEXITCODE) { $failed = 1 }
           exit $failed
 
       - name: Upload Test Artifacts
@@ -191,6 +189,34 @@ jobs:
           name: test-artifacts-${{ matrix.arch }}
           path: ${{ runner.temp }}\test-artifacts
           if-no-files-found: ignore
+
+  # Trial only: each runner has a desktop of its own, so the repeats go side by
+  # side.
+  repeat:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    name: repeat_${{ matrix.part }}
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+      - name: Download Tests
+        uses: actions/download-artifact@v8
+        with:
+          name: tests-x64
+          path: ${{ runner.temp }}\tests
+      - name: Repeat the Tests of Closing Tabs
+        env:
+          TESTS: ${{ runner.temp }}\tests
+          CHROME_PLUS_TEST_CHROME: C:\Program Files\Google\Chrome\Application
+          CHROME_PLUS_INTERACTIVE: '1'
+        run: |
+          & "$env:TESTS\chrome_plus_interactive_tests.exe" "--gtest_repeat=5" "--gtest_filter=TabsTest.*Quick*:TabsTest.*Stayed*:TabsTest.*Closing*:TabsTest.KeepsTheLastTabThatSlides*"
+          exit $LASTEXITCODE
 
   # Edge, and programs that many people have in their Chrome.
   test_programs:
