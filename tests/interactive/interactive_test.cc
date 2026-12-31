@@ -205,7 +205,8 @@ POINT InteractiveTest::PagePoint() const {
 // to its size, and tabs slide to their places when another one opens or closes.
 // Chrome pauses that while another window covers it, so tabs that keep still
 // can be on their way.
-POINT InteractiveTest::TabPoint(std::wstring_view title) const {
+POINT InteractiveTest::StillTabPoint(std::wstring_view title,
+                                     bool same_size) const {
   std::optional<Tab> tab;
   RECT last{};
   int still = 0;
@@ -219,8 +220,10 @@ POINT InteractiveTest::TabPoint(std::wstring_view title) const {
       return false;
     }
     tab = *found;
-    const bool full_size = std::ranges::all_of(
-        tabs, [&](const Tab& t) { return SameSize(t.rect, tab->rect); });
+    const bool full_size =
+        !same_size || std::ranges::all_of(tabs, [&](const Tab& t) {
+          return SameSize(t.rect, tab->rect);
+        });
     still = full_size && ::EqualRect(&tab->rect, &last) ? still + 1 : 0;
     last = tab->rect;
     // On a CI runner, the frames of a slide can be 150 ms apart.
@@ -229,10 +232,12 @@ POINT InteractiveTest::TabPoint(std::wstring_view title) const {
   return tab ? Center(tab->rect) : POINT{};
 }
 
+POINT InteractiveTest::TabPoint(std::wstring_view title) const {
+  return StillTabPoint(title, /*same_size=*/true);
+}
+
 POINT InteractiveTest::PinnedTabPoint(std::wstring_view title) const {
-  const std::optional<Tab> tab = ui_.FindTab(window_, title);
-  EXPECT_TRUE(tab) << Narrow(title);
-  return tab ? Center(tab->rect) : POINT{};
+  return StillTabPoint(title, /*same_size=*/false);
 }
 
 POINT InteractiveTest::CloseButtonPoint(std::wstring_view title) const {

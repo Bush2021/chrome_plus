@@ -73,6 +73,9 @@ UiaElement FindBrowserViewFromTopChrome(const UiaSession& session,
 // rectangles. Only the UI thread, where the input hooks run, resolves.
 std::vector<std::wstring> logged_outcomes;
 
+// Not in the session, which typing alone shouldn't start.
+ClosingTabs closing_tabs;
+
 bool IsNewForLog(const std::wstring& signature) {
   constexpr size_t kMaxSignatures = 32;
   std::vector<std::wstring>& logged = logged_outcomes;
@@ -465,7 +468,7 @@ UiaElement FindTabElementAt(const UiaSession& session,
   // A tab that is closing overlaps the next one, which gets the click.
   const auto open_tab = FirstWhere(tabs, [&](const UiaElement& element) {
     return contains_point(element) &&
-           !session.closing_tabs.IsClosing(GetTabId(element));
+           !closing_tabs.IsClosing(GetTabId(element));
   });
   return open_tab ? open_tab : FirstWhere(tabs, contains_point);
 }
@@ -527,8 +530,8 @@ TabClose WhatCloses(HWND hwnd, const TabId& pressed, const TabId& released) {
   if (!ui) {
     return {};
   }
-  return session->closing_tabs.WhatCloses(ReadTabStrip(*session, ui->container),
-                                          pressed, released, GetTickCount64());
+  return closing_tabs.WhatCloses(ReadTabStrip(*session, ui->container), pressed,
+                                 released, GetTickCount64());
 }
 
 bool SelectTab(const TabHit& hit) {
@@ -566,7 +569,7 @@ std::optional<OpenTabs> FindOpenTabs(HWND hwnd) {
     return std::nullopt;
   }
 
-  std::vector<Tab> tabs = session->closing_tabs.Open(
+  std::vector<Tab> tabs = closing_tabs.Open(
       ReadTabStrip(*session, ui->container), GetTickCount64());
   OpenTabs open_tabs{.count = static_cast<int>(tabs.size())};
   std::erase_if(tabs, [](const Tab& tab) { return !tab.selected; });
@@ -576,10 +579,20 @@ std::optional<OpenTabs> FindOpenTabs(HWND hwnd) {
   return open_tabs;
 }
 
-void NoteClosingTab(const TabId& tab) {
-  if (UiaSession* session = GetUiaSession()) {
-    session->closing_tabs.Add(tab, GetTickCount64());
+void NoteClosingTab(const Tab& tab) {
+  closing_tabs.Add(tab, GetTickCount64());
+}
+
+void NoteSelectedTabs(HWND hwnd) {
+  // Most input comes when no tab is closing. It doesn't pay for the search.
+  if (closing_tabs.AllSelected()) {
+    return;
   }
+  UiaSession* session = GetUiaSession();
+  TabUiCache* ui = session ? GetValidatedTabUi(*session, hwnd) : nullptr;
+  closing_tabs.NoteSelected(
+      ui ? ReadTabStrip(*session, ui->container) : TabStrip(),
+      GetTickCount64());
 }
 
 // The wheel path used `IUIAutomation::ElementFromPoint`, whose HWND routing

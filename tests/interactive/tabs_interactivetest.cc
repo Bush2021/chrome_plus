@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -52,6 +51,50 @@ class TabsTest : public InteractiveTest {
     });
     return IsReplaced(title);
   }
+
+  // Starts Chrome with a tab `Other` and a selected one, `Stay`, whose page
+  // asks before it closes.
+  void StartWithAPageThatAsks() {
+    Start(L"", {L"Other"});
+    stay_ = devtools_->OpenTab(Narrow(
+        Page(L"Stay",
+             L"<script>onbeforeunload = e => e.preventDefault()</script>")));
+    ASSERT_TRUE(PagesBecome({"Other", "Stay"}));
+    // Chrome asks only for a page that the person has used.
+    Click(PagePoint());
+    ASSERT_TRUE(WaitUntil([&] {
+      return devtools_->Evaluate(
+                 stay_, "String(navigator.userActivation.hasBeenActive)") ==
+             "true";
+    }));
+  }
+
+  // Else Chrome asks again when the test closes it.
+  void StopAsking() {
+    devtools_->Evaluate(stay_, "String(onbeforeunload = null)");
+  }
+
+  // The buttons with which a page asks whether to leave it, left to right.
+  std::vector<RECT> LeaveOrCancel() const {
+    for (const HWND window : chrome_->Windows(pid_)) {
+      std::vector<RECT> buttons = ui_.FindByClass(window, L"MdTextButton");
+      if (!buttons.empty()) {
+        return buttons;
+      }
+    }
+    return {};
+  }
+
+  // Whether a page asks that before the time is up.
+  bool Asks() const {
+    return WaitUntil([&] { return !LeaveOrCancel().empty(); });
+  }
+  bool StopsAsking() const {
+    return WaitUntil([&] { return LeaveOrCancel().empty(); });
+  }
+
+ private:
+  std::string stay_;
 };
 
 // Regression: #199
@@ -406,6 +449,57 @@ TEST_F(TabsTest, RightClickReleasedOnAnotherTabClosesNone) {
   EXPECT_TRUE(PagesStay({"One"}));
 }
 
+// Chrome wants Ctrl+W twice for a pinned tab. Chrome++ once took one that got
+// it once for closed, and replaced the last of the others.
+TEST_F(TabsTest, MiddleClickFromAPinnedTabThatStayedClosesNone) {
+  Start(L"", {L"One", L"Two"});
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  const POINT one = PinnedTabPoint(L"One");
+  const POINT two = PinnedTabPoint(L"Two");
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  ButtonDown(one, Button::kMiddle);
+  ButtonUp(two, Button::kMiddle);
+  EXPECT_TRUE(PagesStay({"One", "Two"}));
+}
+
+TEST_F(TabsTest, CtrlWClosesTheTabBesideAPinnedOneThatStayed) {
+  Start(L"", {L"One", L"Two"});
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"One"));
+  Command(kPinTab);
+  std::this_thread::sleep_for(1s);
+  Press({VK_CONTROL}, 'W');
+  Press({VK_CONTROL}, '2');
+  ASSERT_TRUE(SelectedBecomes(L"Two"));
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(PagesBecome({"One"}));
+  EXPECT_TRUE(PagesStay({"One"}));
+}
+
+// By this, Chrome++ tells a tab that closes from one that stayed.
+TEST_F(TabsTest, AClosingTabStaysSelected) {
+  const auto close = [&](std::wstring_view title, const Titles& rest) {
+    Press({VK_CONTROL}, 'W');
+    EXPECT_TRUE(WaitUntil([&] {
+      const bool closed = Pages() == rest;
+      const std::optional<Tab> tab = ui_.FindTab(window_, title);
+      EXPECT_TRUE(!tab || tab->selected) << Narrow(title);
+      return closed && !tab;
+    }));
+  };
+  Start(L"", {L"One", L"Two", L"Three"});
+  TabPoint(L"Three");
+  close(L"Three", {"One", "Two"});
+  Command(kToggleVerticalTabs);
+  std::this_thread::sleep_for(1s);
+  close(L"Two", {"One"});
+}
+
 // The tab under the release is where the pressed one was. Chrome++ once took it
 // for closed, and the next Ctrl+W replaced the other two.
 TEST_F(TabsTest, MiddleClickWhileTheTabsSlideClosesNone) {
@@ -496,33 +590,62 @@ TEST_F(TabsTest, QuickCtrlWClosesATabEach) {
 }
 
 TEST_F(TabsTest, CtrlWOnATabThatStayedKeepsTheOthers) {
-  Start(L"", {L"Other"});
-  const std::string page = devtools_->OpenTab(Narrow(Page(
-      L"Stay", L"<script>onbeforeunload = e => e.preventDefault()</script>")));
-  ASSERT_TRUE(PagesBecome({"Other", "Stay"}));
-  // Chrome asks only for a page that the person has used.
-  Click(PagePoint());
-  ASSERT_TRUE(WaitUntil([&] {
-    return devtools_->Evaluate(
-               page, "String(navigator.userActivation.hasBeenActive)") ==
-           "true";
-  }));
-  const auto asks = [&] {
-    return std::ranges::any_of(chrome_->Windows(pid_), [&](HWND window) {
-      return !ui_.FindByClass(window, L"MdTextButton").empty();
-    });
-  };
+  ASSERT_NO_FATAL_FAILURE(StartWithAPageThatAsks());
   for (int i = 0; i < 2; ++i) {
     Press({VK_CONTROL}, 'W');
-    ASSERT_TRUE(WaitUntil(asks));
+    ASSERT_TRUE(Asks());
     Press(VK_ESCAPE);
-    ASSERT_TRUE(WaitUntil(std::not_fn(asks)));
+    ASSERT_TRUE(StopsAsking());
   }
   EXPECT_TRUE(PagesStay({"Other", "Stay"}));
   Press({VK_CONTROL}, 'W');
-  ASSERT_TRUE(WaitUntil(asks));
+  ASSERT_TRUE(Asks());
   Press(VK_RETURN);
   EXPECT_TRUE(PagesBecome({"Other"}));
+}
+
+// A background tab whose page asked the person to stay once passed for closed
+// for 2 s, and Chrome++ replaced the other one as the last tab. On a slow
+// computer these take longer than that, and pass without the fix too.
+TEST_F(TabsTest, MiddleClickFromABackgroundTabThatStayedClosesNone) {
+  ASSERT_NO_FATAL_FAILURE(StartWithAPageThatAsks());
+  const POINT stay = TabPoint(L"Stay");
+  const POINT other = TabPoint(L"Other");
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"Other"));
+  Click(stay, Button::kMiddle);
+  ASSERT_TRUE(Asks());
+  Press(VK_ESCAPE);
+  ASSERT_TRUE(StopsAsking());
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"Other"));
+  ButtonDown(stay, Button::kMiddle);
+  ButtonUp(other, Button::kMiddle);
+  EXPECT_TRUE(PagesStay({"Other", "Stay"}));
+  EXPECT_TRUE(LeaveOrCancel().empty());
+  StopAsking();
+}
+
+TEST_F(TabsTest, CtrlWClosesTheTabBesideABackgroundOneThatStayed) {
+  ASSERT_NO_FATAL_FAILURE(StartWithAPageThatAsks());
+  const POINT stay = TabPoint(L"Stay");
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"Other"));
+  Click(stay, Button::kMiddle);
+  ASSERT_TRUE(Asks());
+  // A new dialog ignores clicks for so long (`InputEventActivationProtector`
+  // in ui/views/input_event_activation_protector.cc).
+  std::this_thread::sleep_for(
+      std::chrono::milliseconds(::GetDoubleClickTime() + 100));
+  Click(Center(LeaveOrCancel().back()));
+  ASSERT_TRUE(StopsAsking());
+  Press({VK_CONTROL}, '1');
+  ASSERT_TRUE(SelectedBecomes(L"Other"));
+  Press({VK_CONTROL}, 'W');
+  EXPECT_TRUE(PagesBecome({"Stay"}));
+  EXPECT_TRUE(PagesStay({"Stay"}));
+  EXPECT_TRUE(LeaveOrCancel().empty());
+  StopAsking();
 }
 
 // Regression: d96ffd0 fix: directly return false for 'IsNeedKeep' when

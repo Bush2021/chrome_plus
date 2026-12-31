@@ -63,6 +63,12 @@ Press PressAt(POINT pt, bool needs_tab) {
   return press;
 }
 
+// The new tab deselects the one it replaces, which for others means that they
+// stayed.
+void NoteReplacedTab(const TabId& tab) {
+  NoteClosingTab({tab, /*selected=*/false});
+}
+
 // Closing the only tab this way leaves the window open.
 void ReplaceLastTab(HWND hwnd) {
   ExecuteCommand(IDC_NEW_TAB, hwnd);
@@ -83,10 +89,11 @@ bool ReplaceIfLast(const TabClose& close, std::wstring_view gesture, POINT pt) {
   if (!close.tab) {
     return false;
   }
-  NoteClosingTab(*close.tab);
   if (close.open_tabs != 1) {
+    NoteClosingTab(*close.tab);
     return false;
   }
+  NoteReplacedTab(close.tab->id);
   ReplaceLastTab(WindowFromPoint(pt));
   DebugLog("{} at {}: replaced the last tab with a new one", gesture, pt);
   return true;
@@ -233,7 +240,7 @@ bool HandleDoubleClick(const Press& press) {
     return false;
   }
   const TabClose close = CloseAt(press, pt, press.tab);
-  if (GetConfig().keep_last_tab && close.tab != press.tab) {
+  if (GetConfig().keep_last_tab && (!close.tab || close.tab->id != press.tab)) {
     // The command below would close the tab that Chrome selected instead.
     DebugLog("Double-click at {}: the tab is closing already", pt);
     return true;
@@ -378,12 +385,14 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
 
     case WM_LBUTTONDOWN:
       CancelHover();
+      NoteSelectedTabs(GetAncestor(pmouse->hwnd, GA_ROOTOWNER));
       left_press = PressAt(pt, needs_tab);
       double_click_began_on_tab =
           !left_press.tab.empty() && !left_press.on_close_button;
       return false;
     case WM_NCLBUTTONDOWN:
       CancelHover();
+      NoteSelectedTabs(GetAncestor(pmouse->hwnd, GA_ROOTOWNER));
       left_press = {.point = pt};
       double_click_began_on_tab = false;
       return false;
@@ -464,6 +473,13 @@ bool TabBookmarkMouseHandler(WPARAM wParam, LPARAM lParam) {
   return false;
 }
 
+// The window in front, or the one that its dialog belongs to.
+HWND GetForegroundBrowser() {
+  const HWND foreground = GetForegroundWindow();
+  const HWND root_owner = GetAncestor(foreground, GA_ROOTOWNER);
+  return root_owner ? root_owner : foreground;
+}
+
 bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
   if (!GetConfig().keep_last_tab) {
     return false;
@@ -475,10 +491,7 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
     return false;
   }
 
-  HWND foreground = GetForegroundWindow();
-  HWND root_owner = GetAncestor(foreground, GA_ROOTOWNER);
-  HWND hwnd = root_owner ? root_owner : foreground;
-
+  const HWND hwnd = GetForegroundBrowser();
   const auto tabs = FindOpenTabs(hwnd);
   const wchar_t* key = wParam == 'W' ? L"Ctrl+W" : L"Ctrl+F4";
 
@@ -497,12 +510,13 @@ bool HandleKeepTab(WPARAM wParam, LPARAM lParam) {
     return tabs->count == 1 || !IsWindowFullScreen(hwnd);
   }
 
-  NoteClosingTab(tabs->selected);
   if (tabs->count > 1) {
+    NoteClosingTab({tabs->selected, /*selected=*/true});
     DebugLog("{}: {} tabs, passed to Chrome", key, tabs->count);
     return false;
   }
 
+  NoteReplacedTab(tabs->selected);
   ReplaceLastTab(hwnd);
   DebugLog("{}: replaced the last tab with a new one", key);
   return true;
@@ -549,6 +563,7 @@ bool TabBookmarkKeyboardHandler(WPARAM wParam, LPARAM lParam) {
   // Keyboard tab switching or typing during the dwell window supersedes
   // hover intent.
   CancelHover();
+  NoteSelectedTabs(GetForegroundBrowser());
 
   return HandleKeepTab(wParam, lParam) || HandleOpenUrlNewTab(wParam, lParam);
 }

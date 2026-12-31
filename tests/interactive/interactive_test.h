@@ -66,7 +66,7 @@ class InteractiveTest : public ChromeTest {
   POINT PagePoint() const;
   POINT TabPoint(std::wstring_view title) const;
   POINT CloseButtonPoint(std::wstring_view title) const;
-  // Pinned tabs are smaller than the others.
+  // `TabPoint` in a strip with a pinned tab, which is smaller than the others.
   POINT PinnedTabPoint(std::wstring_view title) const;
 
   // The titles of the open tabs, sorted.
@@ -91,6 +91,11 @@ class InteractiveTest : public ChromeTest {
   ChromeUi ui_;
   DWORD pid_ = 0;
   HWND window_ = nullptr;
+
+ private:
+  // Waits for the tab to keep still, and with `same_size` for all of them to
+  // have their full size.
+  POINT StillTabPoint(std::wstring_view title, bool same_size) const;
 };
 
 #endif  // CHROME_PLUS_TESTS_INTERACTIVE_INTERACTIVE_TEST_H_

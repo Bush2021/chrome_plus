@@ -8,7 +8,6 @@
 #include <list>
 
 #include "com_initializer.h"
-#include "tabstrip.h"
 #include "uia_tree.h"
 
 enum class TabContainerKind {
@@ -82,7 +81,6 @@ struct UiaSession {
   ClassConditions classes;
   // The last used one first. A list, so that references stay valid.
   std::list<WindowUi> windows;
-  ClosingTabs closing_tabs;
 };
 
 // Returns this thread's session, or null when UI Automation doesn't start.
