@@ -180,6 +180,8 @@ jobs:
             & $tests.FullName
             if ($LASTEXITCODE) { $failed = 1 }
           }
+          & "$env:TESTS\interactive_tests.exe" "--gtest_repeat=15" "--gtest_filter=TabsTest.*Quick*:TabsTest.*Stayed*:TabsTest.*Closing*:TabsTest.KeepsTheLastTabThatSlides*"
+          if ($LASTEXITCODE) { $failed = 1 }
           exit $failed
 
       - name: Upload Test Artifacts

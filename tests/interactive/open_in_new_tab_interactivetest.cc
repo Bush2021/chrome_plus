@@ -5,6 +5,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iostream>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -196,6 +197,40 @@ TEST_F(AddressBarTest, PinnedNewTabPageOpensInItsTabInRussian) {
   Press(VK_RETURN);
   EXPECT_TRUE(PagesBecome({"Typed"}));
 }
+
+class LanguageProbe : public InteractiveTest {
+ protected:
+  void Check(std::wstring_view lang) {
+    StartWithUrls(L"[tabs]\r\nopen_url_new_tab=1\r\n", {L"chrome://newtab/"},
+                  std::format(L"--lang={}", lang));
+    Command(kToggleVerticalTabs);
+    Command(kPinTab);
+    std::this_thread::sleep_for(1s);
+    TypeAddress(L"data:text/html,<title>Typed</title>Typed");
+    wchar_t title[512] = {};
+    ::GetWindowTextW(window_, title, 512);
+    const auto dump = [](std::wstring_view text) {
+      std::string out;
+      for (wchar_t c : text) {
+        out += c < 128 ? std::string(1, static_cast<char>(c))
+                       : std::format("\\u{:04x}", static_cast<unsigned>(c));
+      }
+      return out;
+    };
+    std::cout << "PROBE window: " << dump(title) << "\nPROBE tab: "
+              << dump(Selected()) << '\n';
+    Press(VK_RETURN);
+    EXPECT_TRUE(PagesBecome({"Typed"}));
+  }
+};
+TEST_F(LanguageProbe, ar) { Check(L"ar"); }
+TEST_F(LanguageProbe, he) { Check(L"he"); }
+TEST_F(LanguageProbe, es) { Check(L"es"); }
+TEST_F(LanguageProbe, lt) { Check(L"lt"); }
+TEST_F(LanguageProbe, fa) { Check(L"fa"); }
+TEST_F(LanguageProbe, zhCN) { Check(L"zh-CN"); }
+TEST_F(LanguageProbe, ta) { Check(L"ta"); }
+TEST_F(LanguageProbe, te) { Check(L"te"); }
 
 // Chrome++ once took a page for the New Tab page if its title had these words.
 TEST_F(AddressBarTest, OpensInANewTabFromAPageAboutNewTabs) {
