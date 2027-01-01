@@ -1,6 +1,6 @@
 # Chrome++ 手势增强版（Chrome++ Next · Gesture Edition）
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE) [![Build](https://github.com/saresam/chrome_plus/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/saresam/chrome_plus/actions/workflows/build.yml?branch=main)
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE) [![Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)
 
 > **一个 `version.dll`，把手势、轨迹与超级拖拽直接写进 Chrome 的底层。**
 > 不装扩展、不开后台常驻软件、不受网页沙箱限制——普通网页、`chrome://` 系统页、新标签页、Chrome 应用商店，一划即达。
@@ -223,7 +223,7 @@ text_R=search
 
 ### 1. 获取构建产物
 
-本项目仓库提供自动构建产物，无需自己编译（进入 [GitHub Actions → Build](https://github.com/saresam/chrome_plus/actions/workflows/build.yml?branch=main)，选择最新一次绿色成功的运行，在页面底部 **Artifacts** 下载）：
+本项目仓库提供自动构建产物，无需自己编译（进入 [GitHub Actions → Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)，选择最新一次绿色成功的运行，在页面底部 **Artifacts** 下载）：
 
 | 产物名称 | 适用 Chrome 位数 |
 | --- | --- |
