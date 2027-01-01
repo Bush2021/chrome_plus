@@ -350,15 +350,16 @@ TEST_F(SuperDragTest, LinkDragRightOpensInNewWindow) {
   DragLeftButton(start, {end});
 
   // Original tab stays on SourcePage in original window, and a new window has
-  // TargetPage: 2 windows, 2 pages, original window still has 1 tab.
+  // TargetPage: 2 windows, 2 pages, original window still has 1 tab. The new
+  // window can appear before its page finishes loading, so wait for the title
+  // as well.
   ASSERT_TRUE(WaitUntil(
-      [&] { return BrowserWindows().size() == 2 && Pages().size() == 2; },
+      [&] {
+        return BrowserWindows().size() == 2 &&
+               Pages() == Titles{"SourcePage", "TargetPage"};
+      },
       20s)) << "windows=" << BrowserWindows().size()
              << " pages=" << Pages().size();
-  const Titles titles = Pages();
-  ASSERT_EQ(titles.size(), 2u) << "titles: " << titles.size();
-  EXPECT_TRUE(std::ranges::find(titles, "SourcePage") != titles.end());
-  EXPECT_TRUE(std::ranges::find(titles, "TargetPage") != titles.end());
   EXPECT_EQ(ui_.Tabs(window_).size(), 1u);
 }
 
