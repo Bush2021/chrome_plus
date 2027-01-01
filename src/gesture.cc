@@ -8,7 +8,16 @@
 #include <utility>
 #include <vector>
 
+#include "command_line.h"
+
 namespace {
+
+// Bounds memory when someone wiggles under a large threshold for a long time.
+// Typical presses never come close to this before activating.
+constexpr size_t kMaxPendingPoints = 1024;
+constexpr size_t kInitialPendingCapacity = 128;
+constexpr size_t kMaxSuperDragQueryLength = 4000;
+constexpr size_t kMaxSuperDragUrlLength = 16384;
 
 constexpr wchar_t kLeftArrow = L'\u2190';
 constexpr wchar_t kRightArrow = L'\u2192';
@@ -143,7 +152,9 @@ GestureRecognizer::GestureRecognizer(double distance_threshold,
                                      double max_threshold)
     : distance_threshold_(distance_threshold),
       long_gesture_multiplier_(long_gesture_multiplier),
-      max_threshold_(max_threshold) {}
+      max_threshold_(max_threshold) {
+  points_.reserve(kInitialPendingCapacity);
+}
 
 void GestureRecognizer::Reset() {
   active_ = false;
@@ -175,11 +186,26 @@ char GestureRecognizer::Direction(double delta_x, double delta_y) {
 GestureMove GestureRecognizer::Move(int x, int y) {
   current_x_ = static_cast<double>(x);
   current_y_ = static_cast<double>(y);
-  if (!active_) {
+  // Identical consecutive coordinates cannot change replay or segment length,
+  // so keep them out of the pre-activation replay buffer.
+  if (!active_ &&
+      (points_.empty() || points_.back().x != current_x_ ||
+       points_.back().y != current_y_)) {
+    if (points_.size() >= kMaxPendingPoints) {
+      // Drop every second point in place (keeping the first) so the replay
+      // shape survives without unbounded growth.
+      size_t write = 1;
+      for (size_t read = 2; read < points_.size(); read += 2) {
+        points_[write++] = points_[read];
+      }
+      points_.resize(write);
+    }
     points_.push_back({current_x_, current_y_});
   }
 
-  GestureMove result{.pattern = pattern_};
+  // Assign pattern once at return: gesture results are copied on every mouse
+  // move, and a turn used to copy it twice.
+  GestureMove result;
 
   const double total_delta_x = current_x_ - start_x_;
   const double total_delta_y = current_y_ - start_y_;
@@ -228,42 +254,39 @@ GestureMove GestureRecognizer::Move(int x, int y) {
     }
 
     points_.clear();
-    result.pattern = pattern_;
     result.direction = pattern_.back();
     result.direction_changed = true;
   }
 
-  if (!active_) {
-    return result;
-  }
-
-  const double delta_x = current_x_ - anchor_x_;
-  const double delta_y = current_y_ - anchor_y_;
-  const double distance = std::sqrt(delta_x * delta_x + delta_y * delta_y);
-  if (distance > distance_threshold_) {
-    const char direction = Direction(delta_x, delta_y);
-    const char last_direction = pattern_.back();
-    if (direction == last_direction) {
-      segment_length_ += distance;
-      anchor_x_ = current_x_;
-      anchor_y_ = current_y_;
-    } else {
-      const double adaptive_threshold =
-          std::min(max_threshold_, distance_threshold_ +
-                                       segment_length_ *
-                                           long_gesture_multiplier_);
-      if (distance > adaptive_threshold) {
-        pattern_.push_back(direction);
-        result.direction_changed = true;
-        result.direction = direction;
-        result.pattern = pattern_;
-        segment_length_ = distance;
+  if (active_ && !pattern_.empty()) {
+    const double delta_x = current_x_ - anchor_x_;
+    const double delta_y = current_y_ - anchor_y_;
+    const double distance = std::sqrt(delta_x * delta_x + delta_y * delta_y);
+    if (distance > distance_threshold_) {
+      const char direction = Direction(delta_x, delta_y);
+      const char last_direction = pattern_.back();
+      if (direction == last_direction) {
+        segment_length_ += distance;
         anchor_x_ = current_x_;
         anchor_y_ = current_y_;
+      } else {
+        const double adaptive_threshold =
+            std::min(max_threshold_, distance_threshold_ +
+                                         segment_length_ *
+                                             long_gesture_multiplier_);
+        if (distance > adaptive_threshold) {
+          pattern_.push_back(direction);
+          result.direction_changed = true;
+          result.direction = direction;
+          segment_length_ = distance;
+          anchor_x_ = current_x_;
+          anchor_y_ = current_y_;
+        }
       }
     }
   }
 
+  result.pattern = pattern_;
   return result;
 }
 
@@ -426,4 +449,261 @@ std::wstring GesturePatternText(std::string_view pattern) {
     }
   }
   return text;
+}
+
+namespace {
+
+bool EqualsAsciiIgnoreCase(std::wstring_view a, std::wstring_view b) {
+  if (a.size() != b.size()) {
+    return false;
+  }
+  for (size_t i = 0; i < a.size(); ++i) {
+    wchar_t x = a[i];
+    wchar_t y = b[i];
+    if (x >= L'A' && x <= L'Z') {
+      x += L'a' - L'A';
+    }
+    if (y >= L'A' && y <= L'Z') {
+      y += L'a' - L'A';
+    }
+    if (x != y) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool StartsWithAsciiIgnoreCase(std::wstring_view text,
+                               std::wstring_view prefix) {
+  return text.size() >= prefix.size() &&
+         EqualsAsciiIgnoreCase(text.substr(0, prefix.size()), prefix);
+}
+
+std::optional<SuperDragAction> ParseSuperDragAction(std::wstring_view action) {
+  std::wstring_view value = Trim(action);
+  if (value.size() >= 2 &&
+      ((value.front() == L'"' && value.back() == L'"') ||
+       (value.front() == L'\'' && value.back() == L'\''))) {
+    value = Trim(value.substr(1, value.size() - 2));
+  }
+  if (value.empty()) {
+    return std::nullopt;
+  }
+  const std::wstring normalized = NormalizeName(value);
+  if (normalized == L"none") {
+    return SuperDragAction::kNone;
+  }
+  if (normalized == L"open" || normalized == L"openlink" ||
+      normalized == L"openinnewwindow") {
+    return SuperDragAction::kOpenInNewWindow;
+  }
+  if (normalized == L"search" || normalized == L"searchinnewwindow") {
+    return SuperDragAction::kSearchInNewWindow;
+  }
+  return std::nullopt;
+}
+
+bool IsQueryWhitespace(wchar_t c) {
+  return c == L' ' || c == L'\t' || c == L'\r' || c == L'\n' || c == L'\v' ||
+         c == L'\f';
+}
+
+}  // namespace
+
+std::optional<SuperDragBinding> ParseSuperDragBinding(std::wstring_view key,
+                                                      std::wstring_view action) {
+  const std::wstring_view trimmed_key = Trim(key);
+  SuperDragKind kind = SuperDragKind::kNone;
+  std::wstring_view pattern_part;
+  if (trimmed_key.size() > 5 &&
+      StartsWithAsciiIgnoreCase(trimmed_key, L"link_")) {
+    kind = SuperDragKind::kLink;
+    pattern_part = trimmed_key.substr(5);
+  } else if (trimmed_key.size() > 5 &&
+             StartsWithAsciiIgnoreCase(trimmed_key, L"text_")) {
+    kind = SuperDragKind::kText;
+    pattern_part = trimmed_key.substr(5);
+  } else {
+    return std::nullopt;
+  }
+
+  const std::optional<std::string> pattern = ParseGesturePattern(pattern_part);
+  const std::optional<SuperDragAction> parsed_action =
+      ParseSuperDragAction(action);
+  if (!pattern || !parsed_action) {
+    return std::nullopt;
+  }
+  return SuperDragBinding{.kind = kind,
+                          .pattern = *pattern,
+                          .action = *parsed_action};
+}
+
+std::vector<SuperDragBinding> DefaultSuperDragBindings() {
+  // Same directions as FlowMouse (`→` on a link or on selected text), with
+  // new-window targets.
+  return {
+      {.kind = SuperDragKind::kLink,
+       .pattern = "R",
+       .action = SuperDragAction::kOpenInNewWindow},
+      {.kind = SuperDragKind::kText,
+       .pattern = "R",
+       .action = SuperDragAction::kSearchInNewWindow},
+  };
+}
+
+std::vector<SuperDragBinding> BuildSuperDragBindings(
+    const std::vector<IniEntry>& overrides) {
+  std::vector<SuperDragBinding> bindings = DefaultSuperDragBindings();
+  for (const IniEntry& entry : overrides) {
+    const std::optional<SuperDragBinding> binding =
+        ParseSuperDragBinding(entry.key, entry.value);
+    if (!binding) {
+      continue;
+    }
+    std::erase_if(bindings, [&binding](const SuperDragBinding& existing) {
+      return existing.kind == binding->kind &&
+             existing.pattern == binding->pattern;
+    });
+    if (binding->action != SuperDragAction::kNone) {
+      bindings.push_back(*binding);
+    }
+  }
+  return bindings;
+}
+
+const SuperDragBinding* FindSuperDragBinding(
+    const std::vector<SuperDragBinding>& bindings, SuperDragKind kind,
+    std::string_view pattern) {
+  for (const SuperDragBinding& binding : bindings) {
+    if (binding.kind == kind && binding.pattern == pattern) {
+      return &binding;
+    }
+  }
+  return nullptr;
+}
+
+std::wstring SuperDragActionName(SuperDragAction action) {
+  switch (action) {
+    case SuperDragAction::kOpenInNewWindow:
+      return L"open";
+    case SuperDragAction::kSearchInNewWindow:
+      return L"search";
+    default:
+      return L"none";
+  }
+}
+
+bool IsSuperDragUrl(std::wstring_view text) {
+  const std::wstring_view url = Trim(text);
+  if (url.size() < 8 || url.size() > kMaxSuperDragUrlLength) {
+    return false;
+  }
+  size_t scheme_length = 0;
+  if (StartsWithAsciiIgnoreCase(url, L"http://")) {
+    scheme_length = 7;
+  } else if (StartsWithAsciiIgnoreCase(url, L"https://")) {
+    scheme_length = 8;
+  } else {
+    return false;
+  }
+  size_t authority_end = url.find_first_of(L"/?#", scheme_length);
+  if (authority_end == std::wstring_view::npos) {
+    authority_end = url.size();
+  }
+  if (authority_end == scheme_length) {
+    return false;
+  }
+  for (const wchar_t c : url) {
+    if (c <= L' ' || c == 0x7F || c == L'"' || c == L'<' || c == L'>' ||
+        c == L'\\') {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::wstring NormalizeSuperDragQuery(std::wstring_view text) {
+  std::wstring result;
+  result.reserve(std::min(text.size(), kMaxSuperDragQueryLength));
+  bool pending_space = false;
+  for (const wchar_t c : text) {
+    if (IsQueryWhitespace(c)) {
+      if (!result.empty()) {
+        pending_space = true;
+      }
+      continue;
+    }
+    if (c < L' ' || c == 0x7F) {
+      continue;
+    }
+    if (pending_space) {
+      result.push_back(L' ');
+      pending_space = false;
+    }
+    result.push_back(c);
+    if (result.size() >= kMaxSuperDragQueryLength) {
+      // Never cut a UTF-16 surrogate pair in half.
+      const wchar_t last = result.back();
+      if (last >= 0xD800 && last <= 0xDBFF) {
+        result.pop_back();
+      }
+      break;
+    }
+  }
+  return result;
+}
+
+std::wstring BuildSuperDragCommandArgs(SuperDragAction action,
+                                       std::wstring_view value,
+                                       const wchar_t* browser_command_line) {
+  std::wstring target;
+  switch (action) {
+    case SuperDragAction::kOpenInNewWindow: {
+      const std::wstring_view url = Trim(value);
+      if (!IsSuperDragUrl(url)) {
+        return L"";
+      }
+      target.assign(url);
+      break;
+    }
+    case SuperDragAction::kSearchInNewWindow: {
+      std::wstring query = NormalizeSuperDragQuery(value);
+      if (query.empty()) {
+        return L"";
+      }
+      target = L"? " + query;
+      break;
+    }
+    default:
+      return L"";
+  }
+
+  std::wstring args;
+  // `--portable` tells Chrome++'s own hook in the helper process to go straight
+  // to ExeMain rather than relaunching chrome.exe again. The singleton mutex of
+  // the running browser matches on user-data-dir, so the helper hands this
+  // command line to it and exits.
+  if (browser_command_line) {
+    if (GetSwitchValue(browser_command_line, L"--portable").has_value()) {
+      args += L"--portable ";
+    }
+    if (const std::optional<std::wstring> dir =
+            GetSwitchValue(browser_command_line, L"--user-data-dir");
+        dir.has_value() && !dir->empty()) {
+      args += QuoteArgument(L"--user-data-dir=" + *dir);
+      args.push_back(L' ');
+    }
+    if (const std::optional<std::wstring> profile =
+            GetSwitchValue(browser_command_line, L"--profile-directory");
+        profile.has_value() && !profile->empty()) {
+      args += QuoteArgument(L"--profile-directory=" + *profile);
+      args.push_back(L' ');
+    }
+    if (GetSwitchValue(browser_command_line, L"--incognito").has_value()) {
+      args += L"--incognito ";
+    }
+  }
+  args += L"--no-first-run --no-default-browser-check --new-window ";
+  args += QuoteArgument(target);
+  return args;
 }

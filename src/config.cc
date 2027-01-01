@@ -88,6 +88,13 @@ std::vector<IniEntry> Config::ReadMouseGestureMappings() const {
   return mappings;
 }
 
+std::vector<IniEntry> Config::ReadSuperDragMappings() const {
+  std::vector<IniEntry> mappings = superdrag_.entries();
+  std::erase_if(mappings,
+                [](const IniEntry& mapping) { return mapping.value.empty(); });
+  return mappings;
+}
+
 const Config& GetConfig() {
   static const Config& config = *new Config;
   return config;

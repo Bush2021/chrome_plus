@@ -22,6 +22,7 @@ class Config {
   const IniSection general_{L"general"};
   const IniSection tabs_{L"tabs"};
   const IniSection mousegesture_{L"mousegesture"};
+  const IniSection superdrag_{L"superdrag"};
 
  public:
   std::wstring command_line = ReadCommandLine();
@@ -39,6 +40,7 @@ class Config {
   bool managed_updates = general_.GetBool(L"managed_updates", false);
   bool debug_log = general_.GetBool(L"debug_log", false);
   bool mouse_gesture = general_.GetBool(L"mouse_gesture", true);
+  bool super_drag = general_.GetBool(L"super_drag", true);
   int gesture_distance = ReadGestureDistance();
 
   bool keep_last_tab = tabs_.GetBool(L"keep_last_tab", true);
@@ -54,6 +56,7 @@ class Config {
 
   std::vector<IniEntry> keymapping = ReadKeyMappings();
   std::vector<IniEntry> mousegesture = ReadMouseGestureMappings();
+  std::vector<IniEntry> superdrag = ReadSuperDragMappings();
 
  private:
   std::wstring ReadCommandLine() const;
@@ -65,6 +68,7 @@ class Config {
   std::vector<std::wstring> ReadNewTabNames() const;
   static std::vector<IniEntry> ReadKeyMappings();
   std::vector<IniEntry> ReadMouseGestureMappings() const;
+  std::vector<IniEntry> ReadSuperDragMappings() const;
 };
 
 // Reads chrome++.ini on the first call. Chrome's crash handler and other

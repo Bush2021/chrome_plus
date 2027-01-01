@@ -21,6 +21,7 @@
 #include "mousegesture.h"
 #include "policies.h"
 #include "portable.h"
+#include "superdrag.h"
 #include "tabbookmark.h"
 #include "update.h"
 #include "upgradenotification.h"
@@ -107,6 +108,9 @@ void ChromePlus() {
   // Right-button mouse gestures over web content. Handlers run in the order
   // they were registered, so these go before TabBookmark to own the press.
   MouseGesture();
+
+  // Super drag on native OLE drags of links and selected text (left button).
+  SuperDrag();
 
   // Enhancement of the address bar, tab, and bookmark.
   TabBookmark();

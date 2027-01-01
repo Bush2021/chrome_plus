@@ -139,4 +139,66 @@ const GestureBinding* FindGestureBinding(
 std::wstring GestureActionName(const GestureBinding& binding);
 std::wstring GesturePatternText(std::string_view pattern);
 
+// Left-button super drag over web content (FlowMouse's link and text drag
+// gestures). A drag is recognized by the same GestureRecognizer while Chrome's
+// native OLE drag runs; on drop over page content a matching binding runs an
+// action instead of the native drop. Drops elsewhere stay native.
+enum class SuperDragKind {
+  kNone,
+  kLink,
+  kText,
+};
+
+enum class SuperDragAction {
+  kNone,
+  // Open the link (or a selected http/https URL) in a new browser window.
+  kOpenInNewWindow,
+  // Search with Chrome's default search engine in a new browser window.
+  kSearchInNewWindow,
+};
+
+struct SuperDragBinding {
+  SuperDragKind kind = SuperDragKind::kNone;
+  std::string pattern;
+  SuperDragAction action = SuperDragAction::kNone;
+};
+
+// Parses a [superdrag] entry such as key `link_R` (or `text_→`) and value
+// `open`, `openLink`, `openInNewWindow`, `search`, or `none`.
+std::optional<SuperDragBinding> ParseSuperDragBinding(std::wstring_view key,
+                                                      std::wstring_view action);
+
+// FlowMouse's defaults (direction `→` for link open and text search), with the
+// new-window targets requested for Chrome++.
+std::vector<SuperDragBinding> DefaultSuperDragBindings();
+
+// Defaults with [superdrag] overrides in order. `...=none` removes a binding;
+// an invalid entry leaves the existing bindings alone.
+std::vector<SuperDragBinding> BuildSuperDragBindings(
+    const std::vector<IniEntry>& overrides);
+
+const SuperDragBinding* FindSuperDragBinding(
+    const std::vector<SuperDragBinding>& bindings, SuperDragKind kind,
+    std::string_view pattern);
+
+std::wstring SuperDragActionName(SuperDragAction action);
+
+// True only for plain http:// or https:// URLs without whitespace or control
+// characters. Links with other schemes (javascript:, file:, ...) are never
+// opened in a new window by super drag.
+bool IsSuperDragUrl(std::wstring_view text);
+
+// Collapses whitespace and line breaks into single spaces, drops control
+// characters and caps the length so command lines stay small.
+std::wstring NormalizeSuperDragQuery(std::wstring_view text);
+
+// Arguments after chrome.exe to open `value` in a new browser window. Profile
+// switches from `browser_command_line` are preserved so the running browser
+// process receives the launch. For kSearchInNewWindow `value` becomes
+// `"? <query>"`, Chromium's command-line form for the default search engine.
+// Returns empty when `value` or `action` is not usable.
+std::wstring BuildSuperDragCommandArgs(SuperDragAction action,
+                                       std::wstring_view value,
+                                       const wchar_t* browser_command_line);
+
 #endif  // CHROME_PLUS_SRC_GESTURE_H_

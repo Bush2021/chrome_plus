@@ -1,10 +1,13 @@
 #include <windows.h>
 
+#include <chrono>
 #include <initializer_list>
 
 #include "chrome_ui.h"
 #include "gtest/gtest.h"
 #include "interactive_test.h"
+
+using namespace std::chrono_literals;
 
 namespace {
 

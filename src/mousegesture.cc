@@ -17,6 +17,7 @@
 #include "gesture.h"
 #include "gesturevisual.h"
 #include "inputhook.h"
+#include "superdrag.h"
 #include "uia_tabs.h"
 
 namespace {
@@ -57,9 +58,28 @@ std::vector<GestureBinding> bindings;
 // must be swallowed too so Chrome sees neither half.
 bool swallow_left_up = false;
 bool swallow_middle_up = false;
+ULONGLONG swallow_left_since = 0;
+ULONGLONG swallow_middle_since = 0;
+// A swallowed button release can be lost when the user lets go outside this
+// thread or window. Expire stale flags and clear them once the physical button
+// is seen up so a later unrelated click never loses its release.
+constexpr ULONGLONG kSwallowTimeoutMs = 2000;
 
 bool IsPressed(int vk) {
   return (::GetAsyncKeyState(vk) & 0x8000) != 0;
+}
+
+void MaintainSwallowFlags() {
+  const ULONGLONG now = ::GetTickCount64();
+  if (swallow_left_up &&
+      (now - swallow_left_since > kSwallowTimeoutMs || !IsPressed(VK_LBUTTON))) {
+    swallow_left_up = false;
+  }
+  if (swallow_middle_up &&
+      (now - swallow_middle_since > kSwallowTimeoutMs ||
+       !IsPressed(VK_MBUTTON))) {
+    swallow_middle_up = false;
+  }
 }
 
 int WindowDpi(HWND hwnd) {
@@ -242,6 +262,12 @@ bool GestureMouseHandler(WPARAM wParam, LPARAM lParam) {
   const auto* mouse = reinterpret_cast<const MOUSEHOOKSTRUCT*>(lParam);
   const POINT pt = mouse->pt;
 
+  // Keep swallowed-up bookkeeping fresh on non-release messages only, so the
+  // release message itself still matches its flag.
+  if (wParam != WM_LBUTTONUP && wParam != WM_MBUTTONUP) {
+    MaintainSwallowFlags();
+  }
+
   switch (wParam) {
     case WM_RBUTTONDOWN:
     case WM_RBUTTONDBLCLK: {
@@ -250,6 +276,11 @@ bool GestureMouseHandler(WPARAM wParam, LPARAM lParam) {
       if (gesture.tracking) {
         ReleaseCaptureIfOwned();
         ResetGesture();
+      }
+      // Right clicks delivered inside an OLE drag modal loop belong to the
+      // native drag, not to right-button gestures.
+      if (IsSuperDragInProgress()) {
+        return false;
       }
       // Left+right and middle+right chords are not mouse gestures; leave them
       // as they are.
@@ -310,7 +341,8 @@ bool GestureMouseHandler(WPARAM wParam, LPARAM lParam) {
       // after the button was physically released, so a fast drag would drop
       // the gesture before its queued WM_RBUTTONUP arrived, letting that up
       // reach Chrome and open the context menu intermittently.
-      if (::GetCapture() != gesture.content) {
+      if (::GetCapture() != gesture.content ||
+          !::IsWindow(gesture.content)) {
         ReleaseCaptureIfOwned();
         ResetGesture();
         return false;
@@ -372,10 +404,17 @@ bool GestureMouseHandler(WPARAM wParam, LPARAM lParam) {
 
     case WM_LBUTTONDOWN:
     case WM_MBUTTONDOWN: {
+      const bool is_left = wParam == WM_LBUTTONDOWN;
       if (!gesture.tracking) {
+        // A physical button down that we do not swallow proves any previous
+        // press's release already happened somewhere else.
+        if (is_left) {
+          swallow_left_up = false;
+        } else {
+          swallow_middle_up = false;
+        }
         return false;
       }
-      const bool is_left = wParam == WM_LBUTTONDOWN;
       if (gesture.active && !gesture.cancelled) {
         // Like FlowMouse, another button stops an active gesture and is kept
         // from Chrome, so it cannot turn into a click on the page.
@@ -383,8 +422,10 @@ bool GestureMouseHandler(WPARAM wParam, LPARAM lParam) {
         gesture.replay_on_release = false;
         if (is_left) {
           swallow_left_up = true;
+          swallow_left_since = ::GetTickCount64();
         } else {
           swallow_middle_up = true;
+          swallow_middle_since = ::GetTickCount64();
         }
         EndGestureTrail();
         DebugLog("Mouse gesture at {}: cancelled by another button",

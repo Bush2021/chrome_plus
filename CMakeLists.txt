@@ -156,8 +156,10 @@ add_library(chrome_plus SHARED
   src/policies.cc
   src/portable.cc
   src/postkey.cc
+  src/superdrag.cc
   src/tabbookmark.cc
   src/tabstrip.cc
+  src/trailsmooth.cc
   src/uia_bookmark.cc
   src/uia_log.cc
   src/uia_omnibox.cc
@@ -200,6 +202,7 @@ endif()
 
 target_link_libraries(chrome_plus PRIVATE
   onecore
+  ole32
   propsys
   gdiplus
   detours
@@ -251,11 +254,13 @@ add_executable(chrome_plus_tests EXCLUDE_FROM_ALL
   src/keycombo.cc
   src/localepak.cc
   src/tabstrip.cc
+  src/trailsmooth.cc
   src/utils.cc
   tests/appid_test.cc
   tests/command_line_test.cc
   tests/gesture_test.cc
   tests/ini_test.cc
+  tests/trailsmooth_test.cc
   tests/keycombo_test.cc
   tests/localepak_test.cc
   tests/tabstrip_test.cc
@@ -300,6 +305,7 @@ add_executable(chrome_plus_interactive_tests EXCLUDE_FROM_ALL
   tests/interactive/interactive_test.cc
   tests/interactive/keys_interactivetest.cc
   tests/interactive/mousegesture_interactivetest.cc
+  tests/interactive/superdrag_interactivetest.cc
   tests/interactive/open_in_new_tab_interactivetest.cc
   tests/interactive/page_interactivetest.cc
   tests/interactive/policies_interactivetest.cc
@@ -312,6 +318,7 @@ target_link_libraries(chrome_plus_interactive_tests PRIVATE
   dwmapi
   ole32
   oleaut32
+  ws2_32
 )
 
 # Both install what a release ships: the version.dll built beside them and
