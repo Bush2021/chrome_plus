@@ -34,8 +34,10 @@ class LoopbackServer {
     }
     listen_ = ::socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
     if (listen_ == INVALID_SOCKET) {
+      ::WSACleanup();
       return false;
     }
+    wsa_started_ = true;
     BOOL yes = TRUE;
     ::setsockopt(listen_, SOL_SOCKET, SO_REUSEADDR,
                  reinterpret_cast<const char*>(&yes), sizeof(yes));
@@ -76,7 +78,10 @@ class LoopbackServer {
     if (accept_thread_.joinable()) {
       accept_thread_.join();
     }
-    ::WSACleanup();
+    if (wsa_started_) {
+      wsa_started_ = false;
+      ::WSACleanup();
+    }
   }
 
   ~LoopbackServer() { Stop(); }
@@ -90,6 +95,8 @@ class LoopbackServer {
   }
 
  private:
+  bool wsa_started_ = false;
+
   void AcceptLoop() {
     while (running_.load()) {
       fd_set read_set;

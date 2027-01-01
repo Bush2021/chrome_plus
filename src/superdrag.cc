@@ -371,7 +371,7 @@ void ResetState() {
   state.pending = {};
 }
 
-class DropSourceProxy : public IDropSource {
+class DropSourceProxy final : public IDropSource {
  public:
   explicit DropSourceProxy(IDropSource* inner) : inner_(inner) {
     ref_count_ = 1;
@@ -388,8 +388,9 @@ class DropSourceProxy : public IDropSource {
       AddRef();
       return S_OK;
     }
-    *object = nullptr;
-    return E_NOINTERFACE;
+    // Transparently forward other interfaces (e.g. IDropSourceNotify) to the
+    // real drop source so OLE still delivers notifications Chrome uses.
+    return inner_->QueryInterface(iid, object);
   }
 
   ULONG STDMETHODCALLTYPE AddRef() override {
@@ -405,16 +406,15 @@ class DropSourceProxy : public IDropSource {
   }
 
   HRESULT STDMETHODCALLTYPE QueryContinueDrag(BOOL escape_pressed,
-                                              DWORD key_state,
-                                              BOOL* continue_drop) override {
-    const HRESULT result =
-        inner_->QueryContinueDrag(escape_pressed, key_state, continue_drop);
+                                              DWORD key_state) override {
+    const HRESULT result = inner_->QueryContinueDrag(escape_pressed, key_state);
     if (state.active && IsOnUiThread()) {
-      if (escape_pressed || result == DRAGDROP_S_CANCEL ||
-          (SUCCEEDED(result) && continue_drop && !*continue_drop)) {
+      if (escape_pressed || result == DRAGDROP_S_CANCEL) {
         state.cancelled = true;
         EndGestureTrail();
       } else if (SUCCEEDED(result)) {
+        // Includes DRAGDROP_S_DROP (button released) — sample the last point
+        // before OLE calls the target's Drop().
         POINT pt{};
         if (::GetCursorPos(&pt)) {
           SamplePoint(pt);
@@ -429,7 +429,7 @@ class DropSourceProxy : public IDropSource {
   }
 
  private:
-  ~DropSourceProxy() override {
+  ~DropSourceProxy() {
     if (inner_) {
       inner_->Release();
     }
@@ -439,7 +439,7 @@ class DropSourceProxy : public IDropSource {
   LONG ref_count_ = 1;
 };
 
-class DropTargetProxy : public IDropTarget {
+class DropTargetProxy final : public IDropTarget {
  public:
   explicit DropTargetProxy(IDropTarget* inner) : inner_(inner) {
     ref_count_ = 1;
@@ -515,7 +515,7 @@ class DropTargetProxy : public IDropTarget {
   }
 
  private:
-  ~DropTargetProxy() override {
+  ~DropTargetProxy() {
     if (inner_) {
       inner_->Release();
     }
