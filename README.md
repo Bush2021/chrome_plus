@@ -1,4 +1,4 @@
-# Chrome++ 手势增强版（Chrome++ Next · Gesture Edition）
+# chrome_plus_Next（Chrome++ 鼠标手势增强版）
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE) [![Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)
 
