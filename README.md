@@ -1,6 +1,6 @@
 # chrome_plus_Next（Chrome++ 鼠标手势增强版）
 
-[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE) [![Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)
+[![License: GPL-3.0-only](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg)](LICENSE) [![Release](https://img.shields.io/github/v/release/saresam/chrome_plus_Next?label=Release)](https://github.com/saresam/chrome_plus_Next/releases/latest) [![Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)
 
 > **一个 `version.dll`，把手势、轨迹与超级拖拽直接写进 Chrome 的底层。**
 > 不装扩展、不开后台常驻软件、不受网页沙箱限制——普通网页、`chrome://` 系统页、新标签页、Chrome 应用商店，一划即达。
@@ -221,17 +221,25 @@ text_R=search
 
 ## 📥 下载与安装
 
-### 1. 获取构建产物
+### 1. 下载版本（推荐正式版 Release，无需登录 GitHub）
 
-本项目仓库提供自动构建产物，无需自己编译（进入 [GitHub Actions → Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)，选择最新一次绿色成功的运行，在页面底部 **Artifacts** 下载）：
+**方式一：下载正式版 Release（推荐）**
 
-| 产物名称 | 适用 Chrome 位数 |
+进入 [Releases 发布页](https://github.com/saresam/chrome_plus_Next/releases/latest) 下载对应架构的压缩包（当前最新正式版：**[1.21.1-gesture.1](https://github.com/saresam/chrome_plus_Next/releases/tag/1.21.1-gesture.1)**，包含完整的版本号标识，开箱即用）：
+
+| 压缩包 | 适用 Chrome 位数 |
 | --- | --- |
-| `version-x64-alpha-...` | 64 位 Chrome（绝大多数 Windows 电脑选这个） |
-| `version-x86-alpha-...` | 32 位 Chrome |
-| `version-arm64-alpha-...` | ARM64 设备（如骁龙本） |
+| `chrome_plus_Next-1.21.1-gesture.1-x64.zip` | 64 位 Chrome（**绝大多数 Windows 电脑选这个**） |
+| `chrome_plus_Next-1.21.1-gesture.1-x86.zip` | 32 位 Chrome |
+| `chrome_plus_Next-1.21.1-gesture.1-arm64.zip` | ARM64 设备（如骁龙本） |
 
-不确定自己的 Chrome 架构？打开 `chrome://settings/help` 页面，版本号后面会标注 `（64 位）` / `（32 位）`；或者下载与电脑系统对应的 `x64` 版本。上游原版安装包可在 [Bush2021/chrome_plus Releases](https://github.com/Bush2021/chrome_plus/releases) 查看。
+每个压缩包内已包含 `version.dll`、默认配置模板 `chrome++.ini`、`LICENSE.txt` 与 `THIRD_PARTY_NOTICES.txt`；Release 页面另附 `SHA256SUMS.txt` 供校验文件完整性。
+
+**方式二：下载最新 CI 自动构建产物**
+
+如果需要未打标签的最新代码，可进入 [GitHub Actions → Build](https://github.com/saresam/chrome_plus_Next/actions/workflows/build.yml?branch=main)，选择最新一次绿色成功的运行，在页面底部 **Artifacts** 下载（文件名形如 `version-x64-alpha-...`）。注意：GitHub 规定下载 Actions Artifacts **必须登录 GitHub 账号**（Releases 附件则不需要登录），且 Actions 版本嵌入的默认版本号形如 `alpha-提交哈希`。
+
+不确定自己的 Chrome 架构？打开 `chrome://settings/help` 页面，版本号后面会标注 `（64 位）` / `（32 位）`；ARM 设备选 `arm64`。上游原版安装包可在 [Bush2021/chrome_plus Releases](https://github.com/Bush2021/chrome_plus/releases) 查看。
 
 ### 2. 放到 `chrome.exe` 旁边
 
