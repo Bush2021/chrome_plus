@@ -18,6 +18,7 @@
 #include "hotkey.h"
 #include "inputhook.h"
 #include "keymapping.h"
+#include "mousegesture.h"
 #include "policies.h"
 #include "portable.h"
 #include "tabbookmark.h"
@@ -102,6 +103,10 @@ void ChromePlus() {
   // Initialize key mapping and translate key. Their handlers come before those
   // of the tabs, so that a mapped key does what it is mapped to.
   KeyMapping();
+
+  // Right-button mouse gestures over web content. Handlers run in the order
+  // they were registered, so these go before TabBookmark to own the press.
+  MouseGesture();
 
   // Enhancement of the address bar, tab, and bookmark.
   TabBookmark();

@@ -67,7 +67,8 @@ void LogIni() {
     return;
   }
   DebugLog("{}:", GetIniPath());
-  for (const wchar_t* section : {L"general", L"tabs", L"keymapping"}) {
+  for (const wchar_t* section :
+       {L"general", L"tabs", L"keymapping", L"mousegesture"}) {
     for (const std::wstring& line : GetIniLines(section)) {
       if (!line.starts_with(L';')) {
         DebugLog("  [{}] {}", section, line);

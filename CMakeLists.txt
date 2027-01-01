@@ -140,6 +140,8 @@ add_library(chrome_plus SHARED
   src/delayload.cc
   src/diagnostics.cc
   src/exports.cc
+  src/gesture.cc
+  src/gesturevisual.cc
   src/exports.def
   src/green.cc
   src/hooks.cc
@@ -150,6 +152,7 @@ add_library(chrome_plus SHARED
   src/keycombo.cc
   src/keymapping.cc
   src/localepak.cc
+  src/mousegesture.cc
   src/policies.cc
   src/portable.cc
   src/postkey.cc
@@ -198,6 +201,7 @@ endif()
 target_link_libraries(chrome_plus PRIVATE
   onecore
   propsys
+  gdiplus
   detours
 )
 
@@ -209,7 +213,7 @@ target_link_options(chrome_plus PRIVATE
 # chrome.exe itself takes only a few system DLLs. These load when they are first
 # used, so the launcher and Chrome's crash handler go without them. A hook names
 # the DLL of a function in one of them (`Hook` in src/hooks.h).
-foreach(dll advapi32 crypt32 ole32 oleaut32 shell32 user32)
+foreach(dll advapi32 crypt32 gdiplus ole32 oleaut32 shell32 user32)
   target_link_options(chrome_plus PRIVATE LINKER:/DELAYLOAD:${dll}.dll)
 endforeach()
 
@@ -242,6 +246,7 @@ set_property(TARGET gtest gtest_main PROPERTY COMPILE_OPTIONS "")
 
 add_executable(chrome_plus_tests EXCLUDE_FROM_ALL
   src/command_line.cc
+  src/gesture.cc
   src/ini.cc
   src/keycombo.cc
   src/localepak.cc
@@ -249,6 +254,7 @@ add_executable(chrome_plus_tests EXCLUDE_FROM_ALL
   src/utils.cc
   tests/appid_test.cc
   tests/command_line_test.cc
+  tests/gesture_test.cc
   tests/ini_test.cc
   tests/keycombo_test.cc
   tests/localepak_test.cc
@@ -293,6 +299,7 @@ add_executable(chrome_plus_interactive_tests EXCLUDE_FROM_ALL
   tests/interactive/idm_interactivetest.cc
   tests/interactive/interactive_test.cc
   tests/interactive/keys_interactivetest.cc
+  tests/interactive/mousegesture_interactivetest.cc
   tests/interactive/open_in_new_tab_interactivetest.cc
   tests/interactive/page_interactivetest.cc
   tests/interactive/policies_interactivetest.cc

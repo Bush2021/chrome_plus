@@ -249,16 +249,18 @@ TEST_F(TabsTest, WheelSwitchesTabsBehindAnotherWindow) {
   EXPECT_TRUE(SelectedBecomes(L"Two"));
 }
 
-// Regression: #108
-TEST_F(TabsTest, WheelWithTheRightButtonSwitchesTabsWithoutAMenu) {
+// The wheel gesture (holding the right button while turning the wheel) was
+// removed: only right-button drags are gestures. The press behaves like a
+// plain right click and does not switch tabs.
+TEST_F(TabsTest, WheelWithTheRightButtonDoesNotSwitchTabs) {
   Start(L"", {L"One", L"Two", L"Three"});
   const POINT page = PagePoint();
   ButtonDown(page, Button::kRight);
   Wheel(page, 1);
   ButtonUp(page, Button::kRight);
-  EXPECT_TRUE(SelectedBecomes(L"Two"));
-  std::this_thread::sleep_for(500ms);
-  EXPECT_FALSE(ui_.MenuOpen(pid_, window_));
+  EXPECT_TRUE(WaitUntil([&] { return ui_.MenuOpen(pid_, window_); }));
+  EXPECT_TRUE(Selected().starts_with(L"Three"));
+  Press(VK_ESCAPE);
 }
 
 TEST_F(TabsTest, PartOfAWheelNotchLeavesTheMenuOfTheRightButton) {

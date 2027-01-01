@@ -21,6 +21,7 @@ class Config {
   // The settings below are read from these, so they come first.
   const IniSection general_{L"general"};
   const IniSection tabs_{L"tabs"};
+  const IniSection mousegesture_{L"mousegesture"};
 
  public:
   std::wstring command_line = ReadCommandLine();
@@ -37,13 +38,13 @@ class Config {
       general_.GetBool(L"suppress_false_upgrade_notification", false);
   bool managed_updates = general_.GetBool(L"managed_updates", false);
   bool debug_log = general_.GetBool(L"debug_log", false);
+  bool mouse_gesture = general_.GetBool(L"mouse_gesture", true);
+  int gesture_distance = ReadGestureDistance();
 
   bool keep_last_tab = tabs_.GetBool(L"keep_last_tab", true);
   bool double_click_close = tabs_.GetBool(L"double_click_close", true);
   bool right_click_close = tabs_.GetBool(L"right_click_close", false);
   bool wheel_tab = tabs_.GetBool(L"wheel_tab", true);
-  bool wheel_tab_when_press_rbutton =
-      tabs_.GetBool(L"wheel_tab_when_press_rbutton", true);
   bool hover_tab = tabs_.GetBool(L"hover_tab", false);
   int hover_tab_delay = ReadHoverTabDelay();
   NewTabMode open_url_new_tab = ReadNewTabMode(L"open_url_new_tab");
@@ -52,15 +53,18 @@ class Config {
   std::vector<std::wstring> new_tab_disable_name = ReadNewTabNames();
 
   std::vector<IniEntry> keymapping = ReadKeyMappings();
+  std::vector<IniEntry> mousegesture = ReadMouseGestureMappings();
 
  private:
   std::wstring ReadCommandLine() const;
   std::optional<std::wstring> ReadDir(std::wstring_view key,
                                       const wchar_t* default_name) const;
   int ReadHoverTabDelay() const;
+  int ReadGestureDistance() const;
   NewTabMode ReadNewTabMode(std::wstring_view key) const;
   std::vector<std::wstring> ReadNewTabNames() const;
   static std::vector<IniEntry> ReadKeyMappings();
+  std::vector<IniEntry> ReadMouseGestureMappings() const;
 };
 
 // Reads chrome++.ini on the first call. Chrome's crash handler and other
