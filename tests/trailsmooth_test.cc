@@ -215,10 +215,10 @@ TEST(TrailCurveTest, NeverOvershootsInputBoundingBoxAndStaysInsidePoints) {
   }
   double min_x = 1e9, max_x = -1e9, min_y = 1e9, max_y = -1e9;
   for (const auto& p : pts) {
-    min_x = std::min(min_x, p.x);
-    max_x = std::max(max_x, p.x);
-    min_y = std::min(min_y, p.y);
-    max_y = std::max(max_y, p.y);
+    min_x = (std::min)(min_x, p.x);
+    max_x = (std::max)(max_x, p.x);
+    min_y = (std::min)(min_y, p.y);
+    max_y = (std::max)(max_y, p.y);
   }
   auto curve = TrailPath::BuildCurve(pts);
   for (const auto& seg : curve.segments) {

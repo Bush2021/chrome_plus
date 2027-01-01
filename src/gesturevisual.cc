@@ -288,8 +288,9 @@ bool DrawTrail(Gdiplus::Graphics& graphics, const SmoothCurve& curve) {
   const double origin_y = curve.start.y - trail.surface_rect.top;
   const double end_x = curve.segments.back().x - trail.surface_rect.left;
   const double end_y = curve.segments.back().y - trail.surface_rect.top;
-  const double span = std::max(8.0, std::max(std::abs(end_x - origin_x),
-                                             std::abs(end_y - origin_y)));
+  const double span =
+      (std::max)(8.0, (std::max)(std::abs(end_x - origin_x),
+                                 std::abs(end_y - origin_y)));
   const Gdiplus::RectF brush_rect(
       static_cast<Gdiplus::REAL>((std::min)(origin_x, end_x) - span * 0.25),
       static_cast<Gdiplus::REAL>((std::min)(origin_y, end_y) - span * 0.25),
@@ -405,7 +406,7 @@ bool PaintAndPresent() {
       return false;
     }
     const Gdiplus::Rect clip(x0, y0, width, height);
-    graphics.SetClip(&clip, Gdiplus::CombineModeReplace);
+    graphics.SetClip(clip, Gdiplus::CombineModeReplace);
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
     if (!DrawTrail(graphics, curve)) {

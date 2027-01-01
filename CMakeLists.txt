@@ -203,6 +203,7 @@ endif()
 target_link_libraries(chrome_plus PRIVATE
   onecore
   ole32
+  uuid
   propsys
   gdiplus
   detours

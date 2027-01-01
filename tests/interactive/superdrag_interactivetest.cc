@@ -214,7 +214,8 @@ void DragLeftButton(POINT start, std::initializer_list<POINT> waypoints,
     // Subdivide each leg into ~16 px moves.
     const int dx = target.x - at.x;
     const int dy = target.y - at.y;
-    const int steps = std::max(1, std::max(std::abs(dx), std::abs(dy)) / 16);
+    const int steps =
+        (std::max)(1, (std::max)(std::abs(dx), std::abs(dy)) / 16);
     for (int i = 1; i <= steps; ++i) {
       POINT next{at.x + dx * i / steps, at.y + dy * i / steps};
       MoveTo(next);
