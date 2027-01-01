@@ -247,11 +247,11 @@ TEST(SuperDragBindingTest, DefaultsMatchFlowMouseDirections) {
   const SuperDragBinding* link =
       FindSuperDragBinding(defaults, SuperDragKind::kLink, "R");
   ASSERT_NE(link, nullptr);
-  EXPECT_EQ(link->action, SuperDragAction::kOpenInNewWindow);
+  EXPECT_EQ(link->action, SuperDragAction::kOpenInNewTab);
   const SuperDragBinding* text =
       FindSuperDragBinding(defaults, SuperDragKind::kText, "R");
   ASSERT_NE(text, nullptr);
-  EXPECT_EQ(text->action, SuperDragAction::kSearchInNewWindow);
+  EXPECT_EQ(text->action, SuperDragAction::kSearchInNewTab);
   // Link bindings never cross over to text and vice versa.
   EXPECT_EQ(FindSuperDragBinding(defaults, SuperDragKind::kLink, "U"), nullptr);
   EXPECT_EQ(FindSuperDragBinding(defaults, SuperDragKind::kText, "U"), nullptr);
@@ -262,18 +262,28 @@ TEST(SuperDragBindingTest, ParsesPrefixPatternAndActionVariants) {
   ASSERT_TRUE(b.has_value());
   EXPECT_EQ(b->kind, SuperDragKind::kLink);
   EXPECT_EQ(b->pattern, "UR");
-  EXPECT_EQ(b->action, SuperDragAction::kOpenInNewWindow);
+  EXPECT_EQ(b->action, SuperDragAction::kOpenInNewTab);
 
   auto arrow = ParseSuperDragBinding(L"text_\u2193\u2190", L"open-in-new-window");
   ASSERT_TRUE(arrow.has_value());
   EXPECT_EQ(arrow->kind, SuperDragKind::kText);
   EXPECT_EQ(arrow->pattern, "DL");
-  EXPECT_EQ(arrow->action, SuperDragAction::kOpenInNewWindow);
+  EXPECT_EQ(arrow->action, SuperDragAction::kOpenInNewTab);
+
+  auto tab = ParseSuperDragBinding(L"link_D", L"openInNewTab");
+  ASSERT_TRUE(tab.has_value());
+  EXPECT_EQ(tab->action, SuperDragAction::kOpenInNewTab);
+  auto tab_short = ParseSuperDragBinding(L"link_U", L"openTab");
+  ASSERT_TRUE(tab_short.has_value());
+  EXPECT_EQ(tab_short->action, SuperDragAction::kOpenInNewTab);
 
   auto search = ParseSuperDragBinding(L"Text_R", L"\"search\"");
   ASSERT_TRUE(search.has_value());
   EXPECT_EQ(search->kind, SuperDragKind::kText);
-  EXPECT_EQ(search->action, SuperDragAction::kSearchInNewWindow);
+  EXPECT_EQ(search->action, SuperDragAction::kSearchInNewTab);
+  auto search_tab = ParseSuperDragBinding(L"text_U", L"searchInNewTab");
+  ASSERT_TRUE(search_tab.has_value());
+  EXPECT_EQ(search_tab->action, SuperDragAction::kSearchInNewTab);
 
   auto none = ParseSuperDragBinding(L"link_R", L"none");
   ASSERT_TRUE(none.has_value());
@@ -297,11 +307,11 @@ TEST(SuperDragBindingTest, OverridesReplaceOrRemoveDefaultsLikeMousegesture) {
   const SuperDragBinding* text =
       FindSuperDragBinding(bindings, SuperDragKind::kText, "R");
   ASSERT_NE(text, nullptr);
-  EXPECT_EQ(text->action, SuperDragAction::kOpenInNewWindow);
+  EXPECT_EQ(text->action, SuperDragAction::kOpenInNewTab);
   const SuperDragBinding* link_ur =
       FindSuperDragBinding(bindings, SuperDragKind::kLink, "UR");
   ASSERT_NE(link_ur, nullptr);
-  EXPECT_EQ(link_ur->action, SuperDragAction::kSearchInNewWindow);
+  EXPECT_EQ(link_ur->action, SuperDragAction::kSearchInNewTab);
 
   const auto empty = BuildSuperDragBindings({
       {L"link_R", L"none"},
@@ -346,14 +356,16 @@ TEST(SuperDragQueryTest, CollapsesWhitespaceDropsControlsAndCapsLength) {
   EXPECT_FALSE(capped.back() >= 0xD800 && capped.back() <= 0xDBFF);
 }
 
-TEST(SuperDragCommandTest, OpensLinkInNewWindowPreservingProfileSwitches) {
+TEST(SuperDragCommandTest, OpensLinkInNewTabPreservingProfileSwitches) {
   const std::wstring args = BuildSuperDragCommandArgs(
-      SuperDragAction::kOpenInNewWindow, L"https://example.com/a?b=1&c=2",
+      SuperDragAction::kOpenInNewTab, L"https://example.com/a?b=1&c=2",
       L"\"C:\\Chrome\\chrome.exe\" --portable --user-data-dir=\"C:\\Data Dir\\Profile\" --profile-directory=Default");
   EXPECT_NE(args.find(L"--portable"), std::wstring::npos);
   EXPECT_NE(args.find(L"\"--user-data-dir=C:\\Data Dir\\Profile\""), std::wstring::npos);
   EXPECT_NE(args.find(L"--profile-directory=Default"), std::wstring::npos);
-  EXPECT_NE(args.find(L"--new-window"), std::wstring::npos);
+  // No new window and no active-tab overwrite: Chromium appends a new tab.
+  EXPECT_EQ(args.find(L"--new-window"), std::wstring::npos);
+  EXPECT_EQ(args.find(L"--same-tab"), std::wstring::npos);
   EXPECT_NE(args.find(L"https://example.com/a?b=1&c=2"), std::wstring::npos);
   EXPECT_EQ(args.find(L"? "), std::wstring::npos);
 }
@@ -362,9 +374,10 @@ TEST(SuperDragCommandTest, SearchesWithChromeDefaultSearchEngineArgFormat) {
   // Chromium's StartupTabProviderImpl turns "? <query>" into a search with
   // GetDefaultSearchURLForSearchTerms (the user's default search engine).
   const std::wstring args = BuildSuperDragCommandArgs(
-      SuperDragAction::kSearchInNewWindow, L"  chrome   超级拖拽 \r\n测试 ",
+      SuperDragAction::kSearchInNewTab, L"  chrome   超级拖拽 \r\n测试 ",
       L"chrome.exe --user-data-dir=D:\\UDD");
-  EXPECT_NE(args.find(L"--new-window"), std::wstring::npos);
+  EXPECT_EQ(args.find(L"--new-window"), std::wstring::npos);
+  EXPECT_EQ(args.find(L"--same-tab"), std::wstring::npos);
   EXPECT_NE(args.find(L"\"? chrome 超级拖拽 测试\""), std::wstring::npos);
   EXPECT_NE(args.find(L"--user-data-dir=D:\\UDD"), std::wstring::npos);
   EXPECT_EQ(args.find(L"--portable"), std::wstring::npos);
@@ -372,18 +385,18 @@ TEST(SuperDragCommandTest, SearchesWithChromeDefaultSearchEngineArgFormat) {
   // Long selected text never overflows Windows' 32767-char command line limit.
   std::wstring big(50000, L'a');
   const std::wstring big_args = BuildSuperDragCommandArgs(
-      SuperDragAction::kSearchInNewWindow, big, nullptr);
+      SuperDragAction::kSearchInNewTab, big, nullptr);
   EXPECT_LT(big_args.size(), 8000u);
 }
 
 TEST(SuperDragCommandTest, RejectsUnsafeOrEmptyValues) {
-  EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kOpenInNewWindow,
+  EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kOpenInNewTab,
                                         L"javascript:alert(1)", nullptr)
                   .empty());
-  EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kOpenInNewWindow,
+  EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kOpenInNewTab,
                                         L"file:///C:/Windows/notepad.exe", nullptr)
                   .empty());
-  EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kSearchInNewWindow,
+  EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kSearchInNewTab,
                                         L"  \r\n ", nullptr)
                   .empty());
   EXPECT_TRUE(BuildSuperDragCommandArgs(SuperDragAction::kNone, L"abc", nullptr)

@@ -494,11 +494,14 @@ std::optional<SuperDragAction> ParseSuperDragAction(std::wstring_view action) {
     return SuperDragAction::kNone;
   }
   if (normalized == L"open" || normalized == L"openlink" ||
+      normalized == L"opentab" || normalized == L"openinnewtab" ||
       normalized == L"openinnewwindow") {
-    return SuperDragAction::kOpenInNewWindow;
+    return SuperDragAction::kOpenInNewTab;
   }
-  if (normalized == L"search" || normalized == L"searchinnewwindow") {
-    return SuperDragAction::kSearchInNewWindow;
+  if (normalized == L"search" || normalized == L"searchtab" ||
+      normalized == L"searchinnewtab" ||
+      normalized == L"searchinnewwindow") {
+    return SuperDragAction::kSearchInNewTab;
   }
   return std::nullopt;
 }
@@ -539,15 +542,15 @@ std::optional<SuperDragBinding> ParseSuperDragBinding(std::wstring_view key,
 }
 
 std::vector<SuperDragBinding> DefaultSuperDragBindings() {
-  // Same directions as FlowMouse (`→` on a link or on selected text), with
-  // new-window targets.
+  // Same directions as FlowMouse (`→` on a link or on selected text), opening
+  // in a new tab.
   return {
       {.kind = SuperDragKind::kLink,
        .pattern = "R",
-       .action = SuperDragAction::kOpenInNewWindow},
+       .action = SuperDragAction::kOpenInNewTab},
       {.kind = SuperDragKind::kText,
        .pattern = "R",
-       .action = SuperDragAction::kSearchInNewWindow},
+       .action = SuperDragAction::kSearchInNewTab},
   };
 }
 
@@ -584,9 +587,9 @@ const SuperDragBinding* FindSuperDragBinding(
 
 std::wstring SuperDragActionName(SuperDragAction action) {
   switch (action) {
-    case SuperDragAction::kOpenInNewWindow:
+    case SuperDragAction::kOpenInNewTab:
       return L"open";
-    case SuperDragAction::kSearchInNewWindow:
+    case SuperDragAction::kSearchInNewTab:
       return L"search";
     default:
       return L"none";
@@ -658,7 +661,7 @@ std::wstring BuildSuperDragCommandArgs(SuperDragAction action,
                                        const wchar_t* browser_command_line) {
   std::wstring target;
   switch (action) {
-    case SuperDragAction::kOpenInNewWindow: {
+    case SuperDragAction::kOpenInNewTab: {
       const std::wstring_view url = Trim(value);
       if (!IsSuperDragUrl(url)) {
         return L"";
@@ -666,7 +669,7 @@ std::wstring BuildSuperDragCommandArgs(SuperDragAction action,
       target.assign(url);
       break;
     }
-    case SuperDragAction::kSearchInNewWindow: {
+    case SuperDragAction::kSearchInNewTab: {
       std::wstring query = NormalizeSuperDragQuery(value);
       if (query.empty()) {
         return L"";
@@ -703,7 +706,10 @@ std::wstring BuildSuperDragCommandArgs(SuperDragAction action,
       args += L"--incognito ";
     }
   }
-  args += L"--no-first-run --no-default-browser-check --new-window ";
+  // No `--new-window` (new browser window) and no `--same-tab` (overwrite
+  // active tab): Chromium's USE_EXISTING path opens the URL or search in a new
+  // foreground tab of the existing browser window.
+  args += L"--no-first-run --no-default-browser-check ";
   args += QuoteArgument(target);
   return args;
 }

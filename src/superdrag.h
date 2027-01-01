@@ -5,7 +5,7 @@
 // pages. Runs Chrome's own OLE DoDragDrop loop unmodified until drop on page
 // content, so text selection, HTML5 dragstart and normal drops on toolbars,
 // tabs or other applications are untouched. Only matching gesture bindings
-// on page drops are replaced with opening a new window (link URL, or search
+// on page drops are replaced with opening in a new tab (link URL, or search
 // with Chrome's default search engine).
 //
 // Call once on the browser process UI thread before ExeMain, after config load.

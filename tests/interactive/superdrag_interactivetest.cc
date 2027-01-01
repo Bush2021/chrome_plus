@@ -341,7 +341,7 @@ class SuperDragTest : public InteractiveTest {
   LoopbackServer server_;
 };
 
-TEST_F(SuperDragTest, LinkDragRightOpensInNewWindow) {
+TEST_F(SuperDragTest, LinkDragRightOpensInNewTab) {
   StartSource(L"mouse_gesture=1\r\nsuper_drag=1\r\n");
   ASSERT_EQ(BrowserWindows().size(), 1u);
 
@@ -349,21 +349,20 @@ TEST_F(SuperDragTest, LinkDragRightOpensInNewWindow) {
   const POINT end{start.x + 260, start.y};
   DragLeftButton(start, {end});
 
-  // Original tab stays on SourcePage in original window, and a new window has
-  // TargetPage: 2 windows, 2 pages, original window still has 1 tab. The new
-  // window can appear before its page finishes loading, so wait for the title
-  // as well.
+  // Original tab stays on SourcePage and TargetPage opens in a new tab of the
+  // same browser window (no new window). The new tab can appear before its
+  // page finishes loading, so wait for the title as well.
   ASSERT_TRUE(WaitUntil(
       [&] {
-        return BrowserWindows().size() == 2 &&
+        return BrowserWindows().size() == 1 &&
                Pages() == Titles{"SourcePage", "TargetPage"};
       },
       20s)) << "windows=" << BrowserWindows().size()
              << " pages=" << Pages().size();
-  EXPECT_EQ(ui_.Tabs(window_).size(), 1u);
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 2; }, 5s));
 }
 
-TEST_F(SuperDragTest, SelectedTextDragRightSearchesInNewWindow) {
+TEST_F(SuperDragTest, SelectedTextDragRightSearchesInNewTab) {
   StartSource(L"mouse_gesture=1\r\nsuper_drag=1\r\n");
 
   // Select the span's text programmatically, exactly as if selected by hand.
@@ -378,41 +377,30 @@ TEST_F(SuperDragTest, SelectedTextDragRightSearchesInNewWindow) {
   const POINT end{start.x + 260, start.y};
   DragLeftButton(start, {end});
 
-  // A new window opens a search URL for the selected text with Chrome's
-  // default search engine. Check omnibox or target URL (works offline too).
-  HWND new_window = nullptr;
+  // A new tab in the same window opens a search URL for the selected text with
+  // Chrome's default search engine. Check omnibox or target URL (works offline
+  // too).
   ASSERT_TRUE(WaitUntil(
       [&] {
-        const auto windows = BrowserWindows();
-        if (windows.size() != 2) {
+        if (BrowserWindows().size() != 1 || Pages().size() != 2) {
           return false;
         }
-        for (HWND candidate : windows) {
-          if (candidate == window_) {
-            continue;
-          }
-          const std::string omnibox = OmniboxText(candidate);
-          std::string urls;
-          for (const std::string& u : TargetUrls()) {
-            urls += u;
-            urls.push_back(' ');
-          }
-          const std::string combined = omnibox + " " + urls;
-          if (combined.find("superdragtoken48271") != std::string::npos &&
-              combined.find('?') != std::string::npos) {
-            new_window = candidate;
-            return true;
-          }
+        const std::string omnibox = OmniboxText(window_);
+        std::string urls;
+        for (const std::string& u : TargetUrls()) {
+          urls += u;
+          urls.push_back(' ');
         }
-        return false;
+        const std::string combined = omnibox + " " + urls;
+        return combined.find("superdragtoken48271") != std::string::npos &&
+               combined.find('?') != std::string::npos;
       },
       25s))
-      << "Browser windows: " << BrowserWindows().size();
+      << "windows=" << BrowserWindows().size() << " pages=" << Pages().size();
 
-  ASSERT_NE(new_window, nullptr);
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 2; }, 5s));
   // Source tab still on its original page and source text was NOT deleted by
   // a native MOVE drop.
-  EXPECT_EQ(ui_.Tabs(window_).size(), 1u);
   EXPECT_EQ(EvalSource("document.getElementById('sel').textContent"),
             "superdragtoken48271");
   EXPECT_NE(EvalSource("location.pathname"), "/target");
@@ -425,7 +413,7 @@ TEST_F(SuperDragTest, UnboundDirectionKeepsNativeDropBehavior) {
   // bound, so the native drag is left alone. Chromium refuses to load a URL
   // dropped onto the document that dragged it (DragController skips load drops
   // when did_initiate_drag_ is set), so a same-page link drop is a no-op: no
-  // new window opens and the source page stays.
+  // new tab opens and the source page stays.
   const POINT start = ElementCenterScreen("lk");
   const POINT end{start.x, start.y + 240};
   DragLeftButton(start, {end});
@@ -444,23 +432,29 @@ TEST_F(SuperDragTest, EscCancelsSuperDragCleanly) {
   ::Sleep(120);
   ButtonUp(end, Button::kLeft);
 
-  // Esc cancels the OLE drag: no new window and source page stays untouched.
+  // Esc cancels the OLE drag: no new tab and source page stays untouched.
   EXPECT_TRUE(PagesStay({"SourcePage"}));
   EXPECT_EQ(BrowserWindows().size(), 1u);
+  EXPECT_EQ(ui_.Tabs(window_).size(), 1u);
 
   // A subsequent super drag still works (no stuck flags or session state).
   const POINT start2 = ElementCenterScreen("lk");
   const POINT end2{start2.x + 260, start2.y};
   DragLeftButton(start2, {end2});
-  ASSERT_TRUE(WaitUntil([&] { return BrowserWindows().size() == 2; }, 20s));
-  ASSERT_TRUE(PagesBecome({"SourcePage", "TargetPage"}));
+  ASSERT_TRUE(WaitUntil(
+      [&] {
+        return BrowserWindows().size() == 1 &&
+               Pages() == Titles{"SourcePage", "TargetPage"};
+      },
+      20s));
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 2; }, 5s));
 }
 
 TEST_F(SuperDragTest, SuperDragDisabledByConfigKeepsNativeDrop) {
   StartSource(L"mouse_gesture=1\r\nsuper_drag=0\r\n");
 
   // super_drag=0 installs no hooks. Chrome's native same-page link drop is a
-  // no-op (see UnboundDirectionKeepsNativeDropBehavior), so no new window opens
+  // no-op (see UnboundDirectionKeepsNativeDropBehavior), so no new tab opens
   // and the source page stays.
   const POINT start = ElementCenterScreen("lk");
   const POINT end{start.x + 260, start.y};
@@ -475,17 +469,23 @@ TEST_F(SuperDragTest, CustomSuperDragSectionOverridesDefaults) {
       L"mouse_gesture=1\r\nsuper_drag=1\r\n[superdrag]\r\nlink_R=none\r\nlink_D=open\r\n");
 
   // Right is disabled via `none`: the native same-page drop is a no-op, so no
-  // new window opens and the page stays.
+  // new tab opens and the page stays.
   const POINT start = ElementCenterScreen("lk");
   DragLeftButton(start, {{start.x + 240, start.y}});
   EXPECT_TRUE(PagesStay({"SourcePage"}));
   EXPECT_EQ(BrowserWindows().size(), 1u);
+  EXPECT_EQ(ui_.Tabs(window_).size(), 1u);
 
-  // Down is mapped to open; dragging down opens the link in a new window.
+  // Down is mapped to open; dragging down opens the link in a new tab.
   const POINT start_d = ElementCenterScreen("lk");
   DragLeftButton(start_d, {{start_d.x, start_d.y + 240}});
-  ASSERT_TRUE(WaitUntil([&] { return BrowserWindows().size() == 2; }, 20s));
-  ASSERT_TRUE(PagesBecome({"SourcePage", "TargetPage"}));
+  ASSERT_TRUE(WaitUntil(
+      [&] {
+        return BrowserWindows().size() == 1 &&
+               Pages() == Titles{"SourcePage", "TargetPage"};
+      },
+      20s));
+  EXPECT_TRUE(WaitUntil([&] { return ui_.Tabs(window_).size() == 2; }, 5s));
 }
 
 }  // namespace

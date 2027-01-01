@@ -151,10 +151,10 @@ enum class SuperDragKind {
 
 enum class SuperDragAction {
   kNone,
-  // Open the link (or a selected http/https URL) in a new browser window.
-  kOpenInNewWindow,
-  // Search with Chrome's default search engine in a new browser window.
-  kSearchInNewWindow,
+  // Open the link (or a selected http/https URL) in a new tab.
+  kOpenInNewTab,
+  // Search with Chrome's default search engine in a new tab.
+  kSearchInNewTab,
 };
 
 struct SuperDragBinding {
@@ -164,12 +164,14 @@ struct SuperDragBinding {
 };
 
 // Parses a [superdrag] entry such as key `link_R` (or `text_→`) and value
-// `open`, `openLink`, `openInNewWindow`, `search`, or `none`.
+// `open`, `openLink`, `openTab`, `openInNewTab`, `search`, `searchTab`,
+// `searchInNewTab`, or `none` (legacy `openInNewWindow` / `searchInNewWindow`
+// are accepted and also open in a new tab).
 std::optional<SuperDragBinding> ParseSuperDragBinding(std::wstring_view key,
                                                       std::wstring_view action);
 
-// FlowMouse's defaults (direction `→` for link open and text search), with the
-// new-window targets requested for Chrome++.
+// FlowMouse's directions (`→` for link open and text search), opening in a new
+// tab for Chrome++.
 std::vector<SuperDragBinding> DefaultSuperDragBindings();
 
 // Defaults with [superdrag] overrides in order. `...=none` removes a binding;
@@ -185,16 +187,18 @@ std::wstring SuperDragActionName(SuperDragAction action);
 
 // True only for plain http:// or https:// URLs without whitespace or control
 // characters. Links with other schemes (javascript:, file:, ...) are never
-// opened in a new window by super drag.
+// opened in a new tab by super drag.
 bool IsSuperDragUrl(std::wstring_view text);
 
 // Collapses whitespace and line breaks into single spaces, drops control
 // characters and caps the length so command lines stay small.
 std::wstring NormalizeSuperDragQuery(std::wstring_view text);
 
-// Arguments after chrome.exe to open `value` in a new browser window. Profile
-// switches from `browser_command_line` are preserved so the running browser
-// process receives the launch. For kSearchInNewWindow `value` becomes
+// Arguments after chrome.exe to open `value` in a new tab of the running
+// browser window. Profile switches from `browser_command_line` are preserved
+// so the running browser process receives the launch; omitting `--new-window`
+// and `--same-tab` makes Chromium append a foreground tab instead of creating
+// a window or overwriting the active tab. For kSearchInNewTab `value` becomes
 // `"? <query>"`, Chromium's command-line form for the default search engine.
 // Returns empty when `value` or `action` is not usable.
 std::wstring BuildSuperDragCommandArgs(SuperDragAction action,

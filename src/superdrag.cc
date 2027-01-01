@@ -270,9 +270,9 @@ bool FindDropCandidate(POINTL cursor_position, DWORD key_state,
     candidate.value = state.url;
   } else if (state.kind == SuperDragKind::kText) {
     candidate.value = state.text;
-    if (candidate.action == SuperDragAction::kOpenInNewWindow &&
+    if (candidate.action == SuperDragAction::kOpenInNewTab &&
         !IsSuperDragUrl(candidate.value)) {
-      candidate.action = SuperDragAction::kSearchInNewWindow;
+      candidate.action = SuperDragAction::kSearchInNewTab;
     }
   } else {
     return fail(L"no-kind");
@@ -326,7 +326,8 @@ void LaunchPending(const PendingLaunch& request) {
   command_line.push_back(L' ');
   command_line.append(args);
 
-  DebugLog("Super drag: open in new window ({})", SuperDragActionName(request.action));
+  DebugLog("Super drag: open in new tab ({})",
+           SuperDragActionName(request.action));
 
   STARTUPINFOW startup_info{.cb = sizeof(STARTUPINFOW)};
   PROCESS_INFORMATION process_info{};
