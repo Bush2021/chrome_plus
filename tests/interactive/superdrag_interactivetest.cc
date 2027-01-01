@@ -421,13 +421,15 @@ TEST_F(SuperDragTest, UnboundDirectionKeepsNativeDropBehavior) {
   StartSource(L"mouse_gesture=1\r\nsuper_drag=1\r\n");
 
   // Default super drag binds only `→` (R). Dragging straight down (`D`) is not
-  // bound, so releasing on the page performs Chrome's native link drop, which
-  // navigates the current tab to the link without opening a new window.
+  // bound, so the native drag is left alone. Chromium refuses to load a URL
+  // dropped onto the document that dragged it (DragController skips load drops
+  // when did_initiate_drag_ is set), so a same-page link drop is a no-op: no
+  // new window opens and the source page stays.
   const POINT start = ElementCenterScreen("lk");
   const POINT end{start.x, start.y + 240};
   DragLeftButton(start, {end});
 
-  ASSERT_TRUE(PagesBecome({"TargetPage"}));
+  EXPECT_TRUE(PagesStay({"SourcePage"}));
   EXPECT_EQ(BrowserWindows().size(), 1u);
 }
 
@@ -456,11 +458,14 @@ TEST_F(SuperDragTest, EscCancelsSuperDragCleanly) {
 TEST_F(SuperDragTest, SuperDragDisabledByConfigKeepsNativeDrop) {
   StartSource(L"mouse_gesture=1\r\nsuper_drag=0\r\n");
 
+  // super_drag=0 installs no hooks. Chrome's native same-page link drop is a
+  // no-op (see UnboundDirectionKeepsNativeDropBehavior), so no new window opens
+  // and the source page stays.
   const POINT start = ElementCenterScreen("lk");
   const POINT end{start.x + 260, start.y};
   DragLeftButton(start, {end});
 
-  ASSERT_TRUE(PagesBecome({"TargetPage"}));
+  EXPECT_TRUE(PagesStay({"SourcePage"}));
   EXPECT_EQ(BrowserWindows().size(), 1u);
 }
 
@@ -468,15 +473,14 @@ TEST_F(SuperDragTest, CustomSuperDragSectionOverridesDefaults) {
   StartSource(
       L"mouse_gesture=1\r\nsuper_drag=1\r\n[superdrag]\r\nlink_R=none\r\nlink_D=open\r\n");
 
-  // Right is disabled via `none` -> native drop on page.
+  // Right is disabled via `none`: the native same-page drop is a no-op, so no
+  // new window opens and the page stays.
   const POINT start = ElementCenterScreen("lk");
   DragLeftButton(start, {{start.x + 240, start.y}});
-  ASSERT_TRUE(PagesBecome({"TargetPage"}));
+  EXPECT_TRUE(PagesStay({"SourcePage"}));
   EXPECT_EQ(BrowserWindows().size(), 1u);
 
-  // Navigate source tab back to source, then drag Down which is mapped to open.
-  TypeAddress(server_.SourceUrl());
-  ASSERT_TRUE(PagesBecome({"SourcePage"}));
+  // Down is mapped to open; dragging down opens the link in a new window.
   const POINT start_d = ElementCenterScreen("lk");
   DragLeftButton(start_d, {{start_d.x, start_d.y + 240}});
   ASSERT_TRUE(WaitUntil([&] { return BrowserWindows().size() == 2; }, 20s));

@@ -271,7 +271,8 @@ TEST(TrailSmoothnessComparison, NewCurveIsSmootherAndBoundedThanBaseline) {
   const auto curve_pts = path.CurvePoints();
   auto optimized_curve = TrailPath::BuildCurve(curve_pts);
 
-  ASSERT_EQ(baseline_curve.segments.size(), raw.size() - 1);
+  // Midpoint chain for n >= 3: n - 3 interior joins plus the closing segment.
+  ASSERT_EQ(baseline_curve.segments.size(), raw.size() - 2);
   EXPECT_LT(optimized_curve.segments.size(), baseline_curve.segments.size());
   EXPECT_LE(optimized_curve.segments.size(), TrailPath::kMaxStoredPoints);
 

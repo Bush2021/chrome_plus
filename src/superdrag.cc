@@ -61,6 +61,8 @@ struct SuperDragState {
   POINT last_point{};
   GestureRecognizer recognizer;
   PendingLaunch pending;
+  bool ready_logged = false;
+  bool reject_logged = false;
 };
 
 SuperDragState state;
@@ -217,30 +219,48 @@ bool IsSameProcessWindow(HWND hwnd) {
   return pid == ::GetCurrentProcessId();
 }
 
-bool TryResolveDrop(POINTL cursor_position, DWORD key_state) {
-  if (!state.active || state.cancelled || state.handled || !IsOnUiThread() ||
-      !state.recognizer.IsActive()) {
+// Pure check: decides whether the current drag over `cursor_position` would be
+// taken over by a super drag binding. Does not change the drag state, so OLE
+// can ask this from DragEnter/DragOver to keep the drop effect alive; the
+// actual take-over happens in CommitDrop once OLE (or the source) commits.
+bool FindDropCandidate(POINTL cursor_position, DWORD key_state,
+                       PendingLaunch* candidate_out,
+                       const wchar_t** reject = nullptr) {
+  const auto fail = [reject](const wchar_t* reason) {
+    if (reject) {
+      *reject = reason;
+    }
     return false;
+  };
+  if (!state.active || state.cancelled || state.handled || !IsOnUiThread()) {
+    return fail(L"inactive");
+  }
+  if (!state.recognizer.IsActive()) {
+    return fail(L"not-active");
   }
   // Ctrl is an explicit native drag intent (e.g. copy); respect it.
   if ((key_state & MK_CONTROL) != 0) {
-    return false;
+    return fail(L"ctrl");
   }
 
   // Only drops over page content on Chrome's web area, matching FlowMouse's
   // DOM drop listener. Dropping onto the tab strip, bookmark bar or toolbar
-  // keeps Chrome's native behavior (bookmark, move tab, ...).
+  // keeps Chrome's native behavior (bookmark, move tab, ...). The gesture trail
+  // overlay is a layered WS_EX_TRANSPARENT window, so WindowFromPoint skips it.
   const POINT screen_point{cursor_position.x, cursor_position.y};
   const HWND under = ::WindowFromPoint(screen_point);
-  if (!IsWebContentWindow(under) || !IsSameProcessWindow(under)) {
-    return false;
+  if (!IsWebContentWindow(under)) {
+    return fail(L"not-web-content");
+  }
+  if (!IsSameProcessWindow(under)) {
+    return fail(L"other-process");
   }
 
   const std::string pattern = state.recognizer.Pattern();
   const SuperDragBinding* binding =
       FindSuperDragBinding(bindings, state.kind, pattern);
   if (!binding || binding->action == SuperDragAction::kNone) {
-    return false;
+    return fail(L"no-binding");
   }
 
   PendingLaunch candidate;
@@ -255,20 +275,40 @@ bool TryResolveDrop(POINTL cursor_position, DWORD key_state) {
       candidate.action = SuperDragAction::kSearchInNewWindow;
     }
   } else {
-    return false;
+    return fail(L"no-kind");
   }
 
   // Validate without side effects before taking over the drop.
   if (BuildSuperDragCommandArgs(candidate.action, candidate.value,
                                 ::GetCommandLineW())
           .empty()) {
-    return false;
+    return fail(L"invalid-value");
   }
 
+  *candidate_out = std::move(candidate);
+  return true;
+}
+
+void CommitDrop(PendingLaunch candidate) {
   state.pending = std::move(candidate);
   state.handled = true;
   EndGestureTrail();
-  return true;
+}
+
+// Logs a committed super drag for both the IDropTarget and IDropSource paths.
+void LogCommittedDrop(const PendingLaunch& candidate) {
+  DebugLog("Super drag {} on {}: {}", GesturePatternText(state.recognizer.Pattern()),
+           state.kind == SuperDragKind::kLink ? L"link" : L"text",
+           SuperDragActionName(candidate.action));
+}
+
+// Drop effect reported while a super drag candidate is over page content. Any
+// non-NONE effect keeps the current OLE drop target alive so OLE calls Drop()
+// on release; without it Chrome's same-page drag ends with DragLeave().
+DWORD SuperDragDropEffect() {
+  // A mask covering the usual operations so OLE's own `&= ok_effects` never
+  // masks it to DROPEFFECT_NONE whichever single effect the source allowed.
+  return DROPEFFECT_COPY | DROPEFFECT_LINK;
 }
 
 void LaunchPending(const PendingLaunch& request) {
@@ -369,6 +409,8 @@ void ResetState() {
   state.last_point = {};
   state.recognizer.Reset();
   state.pending = {};
+  state.ready_logged = false;
+  state.reject_logged = false;
 }
 
 class DropSourceProxy final : public IDropSource {
@@ -418,6 +460,21 @@ class DropSourceProxy final : public IDropSource {
         POINT pt{};
         if (::GetCursorPos(&pt)) {
           SamplePoint(pt);
+          // Resolve from the source on release as well. OLE only calls
+          // IDropTarget::Drop() when the last DragOver effect was not
+          // DROPEFFECT_NONE, and Chrome reports no drop effect for a same-page
+          // drag (DragController refuses to load a URL the page dragged
+          // itself). Returning DRAGDROP_S_CANCEL makes OLE end the loop
+          // without invoking Drop and without native navigation.
+          if (result == DRAGDROP_S_DROP && !state.handled) {
+            PendingLaunch candidate;
+            const POINTL cursor{pt.x, pt.y};
+            if (FindDropCandidate(cursor, key_state, &candidate)) {
+              LogCommittedDrop(candidate);
+              CommitDrop(std::move(candidate));
+              return DRAGDROP_S_CANCEL;
+            }
+          }
         }
       }
     }
@@ -480,6 +537,13 @@ class DropTargetProxy final : public IDropTarget {
         data_object, key_state, cursor_position, effect);
     if (state.active && IsOnUiThread()) {
       SamplePoint(POINT{cursor_position.x, cursor_position.y});
+      PendingLaunch candidate;
+      if (effect && FindDropCandidate(cursor_position, key_state, &candidate)) {
+        // Report a valid drop effect so OLE keeps the target and calls Drop()
+        // on release. Chrome's own result is DROPEFFECT_NONE for same-page
+        // drags, which would make OLE call DragLeave and never Drop.
+        *effect = SuperDragDropEffect();
+      }
     }
     return result;
   }
@@ -490,6 +554,21 @@ class DropTargetProxy final : public IDropTarget {
         inner_->DragOver(key_state, cursor_position, effect);
     if (state.active && IsOnUiThread()) {
       SamplePoint(POINT{cursor_position.x, cursor_position.y});
+      PendingLaunch candidate;
+      const wchar_t* reject = nullptr;
+      if (effect &&
+          FindDropCandidate(cursor_position, key_state, &candidate, &reject)) {
+        *effect = SuperDragDropEffect();
+        if (!state.ready_logged) {
+          state.ready_logged = true;
+          const POINT ready_point{cursor_position.x, cursor_position.y};
+          DebugLog("Super drag: drop target ready at {}", ready_point);
+        }
+      } else if (!state.reject_logged && state.recognizer.IsActive() &&
+                 reject && !state.handled && !state.cancelled) {
+        state.reject_logged = true;
+        DebugLog("Super drag: waiting to resolve ({})", reject);
+      }
     }
     return result;
   }
@@ -501,14 +580,13 @@ class DropTargetProxy final : public IDropTarget {
   HRESULT STDMETHODCALLTYPE Drop(IDataObject* data_object, DWORD key_state,
                                  POINTL cursor_position,
                                  DWORD* effect) override {
-    if (TryResolveDrop(cursor_position, key_state)) {
+    PendingLaunch candidate;
+    if (FindDropCandidate(cursor_position, key_state, &candidate)) {
       if (effect) {
         *effect = DROPEFFECT_NONE;
       }
-      DebugLog("Super drag {} on {}: {}",
-               GesturePatternText(state.recognizer.Pattern()),
-               state.kind == SuperDragKind::kLink ? L"link" : L"text",
-               SuperDragActionName(state.pending.action));
+      LogCommittedDrop(candidate);
+      CommitDrop(std::move(candidate));
       return S_OK;
     }
     return inner_->Drop(data_object, key_state, cursor_position, effect);
@@ -593,6 +671,8 @@ HRESULT WINAPI MyDoDragDrop(IDataObject* data_object,
       state.has_last_point = true;
       state.last_point = start;
       state.pending = {};
+      state.ready_logged = false;
+      state.reject_logged = false;
       state.recognizer =
           GestureRecognizer(GetConfig().gesture_distance * scale,
                             kLongGestureMultiplier, kMaxThreshold * scale);
@@ -640,6 +720,10 @@ HRESULT WINAPI MyRegisterDragDrop(HWND hwnd, IDropTarget* target) {
   IDropTarget* proxy = new DropTargetProxy(target);
   const HRESULT result = RawRegisterDragDrop(hwnd, proxy);
   proxy->Release();
+  if (SUCCEEDED(result)) {
+    DebugLog("Super drag: wrapped drop target {}",
+             reinterpret_cast<intptr_t>(hwnd));
+  }
   return result;
 }
 

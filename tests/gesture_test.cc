@@ -333,7 +333,7 @@ TEST(SuperDragQueryTest, CollapsesWhitespaceDropsControlsAndCapsLength) {
   EXPECT_EQ(NormalizeSuperDragQuery(L"  hello\n\tworld\r\n  chrome  "),
             L"hello world chrome");
   EXPECT_EQ(NormalizeSuperDragQuery(L"   \r\n\t  "), L"");
-  EXPECT_EQ(NormalizeSuperDragQuery(L"a\x01\x02b"), L"ab");
+  EXPECT_EQ(NormalizeSuperDragQuery(L"a\x01\x02" L"b"), L"ab");
   // Length cap keeps command lines small and never splits a surrogate pair.
   std::wstring long_text;
   for (int i = 0; i < 5000; ++i) {
